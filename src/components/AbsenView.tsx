@@ -16,6 +16,7 @@ import {
   isShiftStaff,
   isWarningStatus,
 } from '../data/clinicData';
+import { TarifKendaraanCard } from './TarifKendaraanCard';
 
 interface FeedbackState {
   text: string;
@@ -432,6 +433,8 @@ export function AbsenView({
             </ul>
           )}
         </div>
+
+        <TarifKendaraanCard compact />
       </aside>
     </div>
   );

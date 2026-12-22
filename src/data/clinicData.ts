@@ -503,18 +503,19 @@ export function exportLogsToCsv(logs: AttendanceLog[]): void {
 
 export function exportLogsToExcel(logs: AttendanceLog[]): void {
   const now = new Date();
-  const rows = logs.map((l, idx) => ({
-    No: idx + 1,
-    Waktu: l.w,
-    Nama: l.n,
-    Jabatan: l.r,
-    Jenis: l.k,
-    Shift: l.sh ?? '-',
-    Metode: l.m,
-    Status: l.st,
-  }));
+  const header = ['No', 'Waktu', 'Nama', 'Jabatan', 'Jenis', 'Shift', 'Metode', 'Status'];
+  const dataRows = logs.map((l, idx) => [
+    idx + 1,
+    l.w,
+    l.n,
+    l.r,
+    l.k,
+    l.sh ?? '-',
+    l.m,
+    l.st,
+  ]);
 
-  const detailSheet = XLSX.utils.json_to_sheet(rows);
+  const detailSheet = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
   detailSheet['!cols'] = [
     { wch: 6 },
     { wch: 15 },
@@ -535,16 +536,15 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
     if (isWarningStatus(l.st)) warning += 1;
   }
 
-  const summaryRows = [
-    { Keterangan: 'Klinik', Nilai: 'Klinik Pratama Sidogiri' },
-    { Keterangan: 'Waktu Unduh', Nilai: `${formatDateId(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}` },
-    { Keterangan: 'Total Tercatat', Nilai: logs.length },
-    { Keterangan: 'Absen Masuk', Nilai: masuk },
-    { Keterangan: 'Absen Pulang', Nilai: pulang },
-    { Keterangan: 'Terlambat / Kurang Jam', Nilai: warning },
-  ];
-
-  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  const summarySheet = XLSX.utils.aoa_to_sheet([
+    ['Keterangan', 'Nilai'],
+    ['Klinik', 'Klinik Pratama Sidogiri'],
+    ['Waktu Unduh', `${formatDateId(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`],
+    ['Total Tercatat', logs.length],
+    ['Absen Masuk', masuk],
+    ['Absen Pulang', pulang],
+    ['Terlambat / Kurang Jam', warning],
+  ]);
   summarySheet['!cols'] = [{ wch: 26 }, { wch: 34 }];
 
   const workbook = XLSX.utils.book_new();
@@ -552,5 +552,16 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Ringkasan');
 
   const filename = `rekap-absensi-sidogiri-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.xlsx`;
-  XLSX.writeFile(workbook, filename);
+  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

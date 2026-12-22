@@ -18,12 +18,19 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
   const [kindFilter, setKindFilter] = useState<'Semua' | AttendanceKind>('Semua');
   const [confirmClear, setConfirmClear] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!confirmClear) return;
     const timer = window.setTimeout(() => setConfirmClear(false), 4000);
     return () => window.clearTimeout(timer);
   }, [confirmClear]);
+
+  useEffect(() => {
+    if (!downloadMsg) return;
+    const timer = window.setTimeout(() => setDownloadMsg(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [downloadMsg]);
 
   const summary = useMemo(() => {
     let masuk = 0;
@@ -85,9 +92,15 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => exportLogsToExcel(logs)}
-            disabled={logs.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-45 whitespace-nowrap"
+            onClick={() => {
+              exportLogsToExcel(logs);
+              setDownloadMsg(
+                logs.length > 0
+                  ? `File Excel berhasil diunduh (${logs.length} data).`
+                  : 'File Excel template berhasil diunduh (belum ada data absensi).'
+              );
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 active:scale-[0.98] cursor-pointer whitespace-nowrap"
             style={{ backgroundColor: 'var(--ks-ok)' }}
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
@@ -95,9 +108,15 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
           </button>
           <button
             type="button"
-            onClick={() => exportLogsToCsv(logs)}
-            disabled={logs.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+            onClick={() => {
+              exportLogsToCsv(logs);
+              setDownloadMsg(
+                logs.length > 0
+                  ? `File CSV berhasil diunduh (${logs.length} data).`
+                  : 'File CSV template berhasil diunduh (belum ada data absensi).'
+              );
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors active:scale-[0.98] cursor-pointer whitespace-nowrap"
             style={{
               borderColor: 'var(--ks-line)',
               color: 'var(--ks-ink)',
@@ -109,6 +128,19 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
           </button>
         </div>
       </div>
+
+      {downloadMsg && (
+        <div
+          role="status"
+          className="mb-4 rounded-xl px-3.5 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--ks-ok) 14%, transparent)',
+            color: 'var(--ks-ok)',
+          }}
+        >
+          {downloadMsg}
+        </div>
+      )}
 
       <div
         className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 pb-4 border-b"
