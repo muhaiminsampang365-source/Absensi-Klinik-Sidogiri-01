@@ -1,5 +1,8 @@
+import * as XLSX from 'xlsx';
+
 export type TabKey = 'a' | 'j' | 's' | 'r';
 export type AttendanceKind = 'Masuk' | 'Pulang';
+export type ShiftGroup = 'nurse' | 'petugas';
 
 export type ShiftKey =
   | 'Pagi'
@@ -16,11 +19,19 @@ export interface StaffMember {
   uid: string;
   n: string;
   r: string;
+  order?: number;
+  isAdmin?: boolean;
+  isShift?: boolean;
+  fixedShift?: ShiftKey;
+  shiftGroup?: ShiftGroup;
+  aliasUid?: string;
   face?: string;
   cred?: string;
 }
 
 export interface AttendanceLog {
+  id?: string;
+  uid?: string;
   ts?: number;
   w: string;
   n: string;
@@ -44,9 +55,18 @@ export interface PoliItem {
 }
 
 export interface DaySchedule {
+  id: string;
   hari: string;
+  order: number;
   items: PoliItem[];
   catatan?: string;
+}
+
+export interface ClinicServiceInfo {
+  judul: string;
+  layanan: string;
+  alamat: string;
+  catatan: string;
 }
 
 export const LOGO_SRC = '/assets/logo-klinik-sidogiri.jpg';
@@ -54,6 +74,8 @@ export const LOGO_SRC = '/assets/logo-klinik-sidogiri.jpg';
 export const STORAGE_KEYS = {
   staff: 'ks_staff',
   logs: 'ks_logs',
+  schedule: 'ks_schedule',
+  serviceInfo: 'ks_service_info',
   session: 'ks_me',
   theme: 'ks_theme',
 } as const;
@@ -105,6 +127,24 @@ export const PETUGAS_SHIFTS: readonly ShiftKey[] = [
   'Petugas Malam',
 ];
 
+export const ROLE_OPTIONS: readonly string[] = [
+  'Dokter Umum',
+  'Dokter Gigi',
+  'Dokter Kulit',
+  'Dokter THT',
+  'Piket Banat',
+  'Perawat',
+  'Perawat Gigi',
+  'Bidan',
+  'Analis Lab',
+  'Apoteker',
+  'Sopir Ambulan',
+  'Petugas',
+  'Admin',
+  'Kabag Klinik Sidogiri',
+  'Lainnya',
+];
+
 export const SHIFTS: Record<ShiftKey, ShiftDefinition> = {
   Pagi: { s: 7, h: 7, l: '07.00–14.00' },
   Siang: { s: 14, h: 7, l: '14.00–21.00' },
@@ -149,16 +189,30 @@ const RAW_USERS: ReadonlyArray<readonly [string, string, string]> = [
   ['M. Hatta Hamid S.Kep., Ns', 'Kabag Klinik Sidogiri', '14380788'],
 ];
 
-export const INITIAL_STAFF: StaffMember[] = RAW_USERS.map(([n, r, uid], i) => ({
-  id: i + 1,
-  uid,
-  n,
-  r,
-}));
+export const INITIAL_STAFF: StaffMember[] = RAW_USERS.map(([n, r, uid], i) => {
+  const fixedShift = FIXED_SHIFTS[uid];
+  const isPet = PETUGAS_UIDS.includes(uid);
+  const isSh = SHIFT_UIDS.includes(uid);
+  const isAdm = ADMIN_UIDS.includes(uid);
+  return {
+    id: i + 1,
+    uid,
+    n,
+    r,
+    order: i + 1,
+    isAdmin: isAdm,
+    isShift: isSh,
+    ...(fixedShift ? { fixedShift } : {}),
+    ...(isSh && !fixedShift ? { shiftGroup: isPet ? 'petugas' : 'nurse' } : {}),
+    ...(uid === '14380788' ? { aliasUid: '14381218' } : {}),
+  };
+});
 
-export const JADWAL_POLI: DaySchedule[] = [
+export const INITIAL_JADWAL_POLI: DaySchedule[] = [
   {
+    id: 'senin',
     hari: 'Senin',
+    order: 0,
     items: [
       { poli: 'Poli Gigi', dokter: 'H. Mahrus', jam: '09.00–11.00 WIB' },
       { poli: 'Poli THT', dokter: 'dr. Prasetyo', jam: '09.00–11.00 WIB' },
@@ -166,14 +220,18 @@ export const JADWAL_POLI: DaySchedule[] = [
     ],
   },
   {
+    id: 'selasa',
     hari: 'Selasa',
+    order: 1,
     items: [
       { poli: 'Poli Gigi', dokter: 'H. Mahrus', jam: '09.00–11.00 WIB' },
       { poli: 'Poli THT', dokter: 'dr. Prasetyo', jam: '09.00–11.00 WIB' },
     ],
   },
   {
+    id: 'rabu',
     hari: 'Rabu',
+    order: 2,
     items: [
       { poli: 'Poli Gigi', dokter: 'dr. Suliono', jam: '12.00–14.00 WIB' },
       { poli: 'Poli THT', dokter: 'dr. Prasetyo', jam: '09.00–11.00 WIB' },
@@ -181,7 +239,9 @@ export const JADWAL_POLI: DaySchedule[] = [
     ],
   },
   {
+    id: 'kamis',
     hari: 'Kamis',
+    order: 3,
     items: [
       { poli: 'Poli Gigi', dokter: 'dr. Agung Prasetyo', jam: '09.00–11.00 WIB' },
       { poli: 'Poli THT', dokter: 'dr. Prasetyo', jam: '09.00–11.00 WIB' },
@@ -189,11 +249,15 @@ export const JADWAL_POLI: DaySchedule[] = [
     ],
   },
   {
+    id: 'jumat',
     hari: 'Jumat',
+    order: 4,
     items: [{ poli: 'Poli Gigi', dokter: 'dr. Suliono', jam: '12.00–14.00 WIB' }],
   },
   {
+    id: 'sabtu',
     hari: 'Sabtu',
+    order: 5,
     items: [
       { poli: 'Poli Gigi', dokter: 'dr. Suliono', jam: '12.00–14.00 WIB' },
       { poli: 'Poli THT', dokter: 'dr. Prasetyo', jam: '09.00–11.00 WIB' },
@@ -201,11 +265,21 @@ export const JADWAL_POLI: DaySchedule[] = [
     ],
   },
   {
+    id: 'ahad',
     hari: 'Ahad',
+    order: 6,
     items: [],
     catatan: 'Semua poli libur kecuali Poli Umum & UGD.',
   },
 ];
+
+export const INITIAL_SERVICE_INFO: ClinicServiceInfo = {
+  judul: 'Informasi Pelayanan',
+  layanan: 'Ambulance 24 Jam',
+  alamat: 'Alamat: Jalan Asrama Putra Pondok Pesantren Sidogiri RT 2 RW 2 Kraton Pasuruan.',
+  catatan:
+    'Catatan: Pelayanan Spesialis Kulit menyesuaikan ketersediaan dokter spesialis. Harap konfirmasi terlebih dahulu.',
+};
 
 export const DAY_NAMES_ID = [
   'Minggu',
@@ -253,15 +327,26 @@ export function formatDuration(minutes: number): string {
 }
 
 export function isAdmin(user: StaffMember | null): boolean {
-  return Boolean(user && ADMIN_UIDS.includes(user.uid));
+  if (!user) return false;
+  if (typeof user.isAdmin === 'boolean') return user.isAdmin;
+  return ADMIN_UIDS.includes(user.uid);
+}
+
+export function getFixedShift(user: StaffMember | null): ShiftKey | undefined {
+  if (!user) return undefined;
+  return user.fixedShift ?? FIXED_SHIFTS[user.uid];
 }
 
 export function isShiftStaff(user: StaffMember | null): boolean {
-  return Boolean(user && SHIFT_UIDS.includes(user.uid));
+  if (!user) return false;
+  if (typeof user.isShift === 'boolean') return user.isShift;
+  return SHIFT_UIDS.includes(user.uid);
 }
 
 export function isPetugasStaff(user: StaffMember | null): boolean {
-  return Boolean(user && PETUGAS_UIDS.includes(user.uid));
+  if (!user) return false;
+  if (user.shiftGroup) return user.shiftGroup === 'petugas';
+  return PETUGAS_UIDS.includes(user.uid);
 }
 
 export function getShiftOptionsForUser(user: StaffMember): readonly ShiftKey[] {
@@ -305,28 +390,33 @@ export function calculateDistanceMeters(
 }
 
 export function loadStoredStaff(): StaffMember[] {
-  let old: StaffMember[] = [];
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.staff);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) old = parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((s: StaffMember, idx: number) => ({
+          ...s,
+          id: typeof s.id === 'number' ? s.id : idx + 1,
+          order: typeof s.order === 'number' ? s.order : idx + 1,
+          isAdmin: typeof s.isAdmin === 'boolean' ? s.isAdmin : ADMIN_UIDS.includes(s.uid),
+          isShift: typeof s.isShift === 'boolean' ? s.isShift : SHIFT_UIDS.includes(s.uid),
+          fixedShift: s.fixedShift ?? FIXED_SHIFTS[s.uid],
+          shiftGroup:
+            s.shiftGroup ??
+            (SHIFT_UIDS.includes(s.uid) && !FIXED_SHIFTS[s.uid]
+              ? PETUGAS_UIDS.includes(s.uid)
+                ? 'petugas'
+                : 'nurse'
+              : undefined),
+          aliasUid: s.aliasUid ?? (s.uid === '14380788' ? '14381218' : undefined),
+        }));
+      }
     }
   } catch {
-    old = [];
+    // fallback to initial list
   }
-
-  return RAW_USERS.map(([n, r, uid], i) => {
-    const existing = old.find((s) => s.uid === uid);
-    return {
-      id: i + 1,
-      uid,
-      n,
-      r,
-      face: existing?.face,
-      cred: existing?.cred,
-    };
-  });
+  return INITIAL_STAFF;
 }
 
 export function loadStoredLogs(): AttendanceLog[] {
@@ -337,6 +427,28 @@ export function loadStoredLogs(): AttendanceLog[] {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
+  }
+}
+
+export function loadStoredSchedule(): DaySchedule[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.schedule);
+    if (!raw) return INITIAL_JADWAL_POLI;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_JADWAL_POLI;
+  } catch {
+    return INITIAL_JADWAL_POLI;
+  }
+}
+
+export function loadStoredServiceInfo(): ClinicServiceInfo {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.serviceInfo);
+    if (!raw) return INITIAL_SERVICE_INFO;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed.judul === 'string' ? parsed : INITIAL_SERVICE_INFO;
+  } catch {
+    return INITIAL_SERVICE_INFO;
   }
 }
 
@@ -351,6 +463,22 @@ export function saveStoredStaff(staff: StaffMember[]): void {
 export function saveStoredLogs(logs: AttendanceLog[]): void {
   try {
     localStorage.setItem(STORAGE_KEYS.logs, JSON.stringify(logs));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function saveStoredSchedule(schedule: DaySchedule[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.schedule, JSON.stringify(schedule));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function saveStoredServiceInfo(info: ClinicServiceInfo): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.serviceInfo, JSON.stringify(info));
   } catch {
     // ignore storage quota errors
   }
@@ -371,4 +499,58 @@ export function exportLogsToCsv(logs: AttendanceLog[]): void {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export function exportLogsToExcel(logs: AttendanceLog[]): void {
+  const now = new Date();
+  const rows = logs.map((l, idx) => ({
+    No: idx + 1,
+    Waktu: l.w,
+    Nama: l.n,
+    Jabatan: l.r,
+    Jenis: l.k,
+    Shift: l.sh ?? '-',
+    Metode: l.m,
+    Status: l.st,
+  }));
+
+  const detailSheet = XLSX.utils.json_to_sheet(rows);
+  detailSheet['!cols'] = [
+    { wch: 6 },
+    { wch: 15 },
+    { wch: 28 },
+    { wch: 22 },
+    { wch: 10 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 36 },
+  ];
+
+  let masuk = 0;
+  let pulang = 0;
+  let warning = 0;
+  for (const l of logs) {
+    if (l.k === 'Masuk') masuk += 1;
+    if (l.k === 'Pulang') pulang += 1;
+    if (isWarningStatus(l.st)) warning += 1;
+  }
+
+  const summaryRows = [
+    { Keterangan: 'Klinik', Nilai: 'Klinik Pratama Sidogiri' },
+    { Keterangan: 'Waktu Unduh', Nilai: `${formatDateId(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}` },
+    { Keterangan: 'Total Tercatat', Nilai: logs.length },
+    { Keterangan: 'Absen Masuk', Nilai: masuk },
+    { Keterangan: 'Absen Pulang', Nilai: pulang },
+    { Keterangan: 'Terlambat / Kurang Jam', Nilai: warning },
+  ];
+
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  summarySheet['!cols'] = [{ wch: 26 }, { wch: 34 }];
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, detailSheet, 'Rekap Kehadiran');
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Ringkasan');
+
+  const filename = `rekap-absensi-sidogiri-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.xlsx`;
+  XLSX.writeFile(workbook, filename);
 }

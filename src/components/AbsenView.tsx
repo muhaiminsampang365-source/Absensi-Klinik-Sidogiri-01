@@ -4,13 +4,13 @@ import {
   AttendanceKind,
   AttendanceLog,
   CLINIC_LOCATION,
-  FIXED_SHIFTS,
   SHIFTS,
   SHIFT_OPEN_MAX_AGE_MS,
   ShiftKey,
   StaffMember,
   calculateDistanceMeters,
   detectAutoShift,
+  getFixedShift,
   getShiftOptionsForUser,
   isPetugasStaff,
   isShiftStaff,
@@ -26,7 +26,10 @@ interface AbsenViewProps {
   me: StaffMember;
   myLogs: AttendanceLog[];
   onLogout: () => void;
-  onSubmitAttendance: (kind: AttendanceKind, shiftSel: ShiftKey) => FeedbackState | null;
+  onSubmitAttendance: (
+    kind: AttendanceKind,
+    shiftSel: ShiftKey
+  ) => Promise<FeedbackState | null>;
 }
 
 export function AbsenView({
@@ -37,23 +40,26 @@ export function AbsenView({
 }: AbsenViewProps) {
   const [kind, setKind] = useState<AttendanceKind>('Masuk');
   const [shiftSel, setShiftSel] = useState<ShiftKey>(() => {
-    if (FIXED_SHIFTS[me.uid]) return FIXED_SHIFTS[me.uid];
+    const fixed = getFixedShift(me);
+    if (fixed) return fixed;
     if (isShiftStaff(me)) {
       return detectAutoShift(me) ?? getShiftOptionsForUser(me)[0];
     }
     return 'Pagi';
   });
   const [isCheckingGps, setIsCheckingGps] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   const userIsShift = isShiftStaff(me);
-  const fixedShift = FIXED_SHIFTS[me.uid];
+  const fixedShift = getFixedShift(me);
   const shiftOptions = userIsShift && !fixedShift ? getShiftOptionsForUser(me) : [];
   const showShiftPicker = userIsShift && !fixedShift && kind === 'Masuk';
 
   useEffect(() => {
-    if (FIXED_SHIFTS[me.uid]) {
-      setShiftSel(FIXED_SHIFTS[me.uid]);
+    const fixed = getFixedShift(me);
+    if (fixed) {
+      setShiftSel(fixed);
     } else if (isShiftStaff(me)) {
       const options = getShiftOptionsForUser(me);
       const detected = detectAutoShift(me);
@@ -119,10 +125,16 @@ export function AbsenView({
           return;
         }
 
-        const result = onSubmitAttendance(kind, fixedShift ?? shiftSel);
-        if (result) {
-          setFeedback(result);
-        }
+        setIsSaving(true);
+        void onSubmitAttendance(kind, fixedShift ?? shiftSel)
+          .then((result) => {
+            if (result) {
+              setFeedback(result);
+            }
+          })
+          .finally(() => {
+            setIsSaving(false);
+          });
       },
       (err) => {
         setIsCheckingGps(false);
@@ -297,11 +309,15 @@ export function AbsenView({
           <button
             type="button"
             onClick={handleAbsenClick}
-            disabled={isCheckingGps}
+            disabled={isCheckingGps || isSaving}
             className="w-full min-h-[52px] rounded-xl font-semibold text-base text-white transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
             style={{ backgroundColor: 'var(--ks-accent)' }}
           >
-            {isCheckingGps ? 'Memeriksa lokasi…' : 'Absen Sekarang'}
+            {isCheckingGps
+              ? 'Memeriksa lokasi…'
+              : isSaving
+                ? 'Menyimpan absensi…'
+                : 'Absen Sekarang'}
           </button>
 
           <p
@@ -385,7 +401,7 @@ export function AbsenView({
                 const warn = isWarningStatus(log.st);
                 return (
                   <li
-                    key={`${log.w}-${log.k}-${idx}`}
+                    key={log.id ?? `${log.w}-${log.k}-${idx}`}
                     className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3"
                     style={{ borderColor: 'var(--ks-line)' }}
                   >

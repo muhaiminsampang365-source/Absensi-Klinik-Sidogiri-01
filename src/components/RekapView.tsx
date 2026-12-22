@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Search, Trash2 } from 'lucide-react';
+import { Download, FileSpreadsheet, Search, Trash2 } from 'lucide-react';
 import {
   AttendanceKind,
   AttendanceLog,
   exportLogsToCsv,
+  exportLogsToExcel,
   isWarningStatus,
 } from '../data/clinicData';
 
 interface RekapViewProps {
   logs: AttendanceLog[];
-  onClearLogs: () => void;
+  onClearLogs: () => Promise<void>;
 }
 
 export function RekapView({ logs, onClearLogs }: RekapViewProps) {
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<'Semua' | AttendanceKind>('Semua');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
 
   useEffect(() => {
     if (!confirmClear) return;
@@ -51,12 +53,17 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
       });
   }, [logs, query, kindFilter]);
 
-  const handleClearClick = () => {
+  const handleClearClick = async () => {
     if (!confirmClear) {
       setConfirmClear(true);
     } else {
-      onClearLogs();
-      setConfirmClear(false);
+      setIsClearing(true);
+      try {
+        await onClearLogs();
+      } finally {
+        setIsClearing(false);
+        setConfirmClear(false);
+      }
     }
   };
 
@@ -75,20 +82,32 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
         >
           Rekap Kehadiran
         </h2>
-        <button
-          type="button"
-          onClick={() => exportLogsToCsv(logs)}
-          disabled={logs.length === 0}
-          className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
-          style={{
-            borderColor: 'var(--ks-line)',
-            color: 'var(--ks-ink)',
-            backgroundColor: 'var(--ks-bg)',
-          }}
-        >
-          <Download className="h-3.5 w-3.5" />
-          Unduh CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => exportLogsToExcel(logs)}
+            disabled={logs.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-45 whitespace-nowrap"
+            style={{ backgroundColor: 'var(--ks-ok)' }}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Unduh Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => exportLogsToCsv(logs)}
+            disabled={logs.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+            style={{
+              borderColor: 'var(--ks-line)',
+              color: 'var(--ks-ink)',
+              backgroundColor: 'var(--ks-bg)',
+            }}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Unduh CSV
+          </button>
+        </div>
       </div>
 
       <div
@@ -203,7 +222,7 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
                 const warn = isWarningStatus(log.st);
                 return (
                   <tr
-                    key={`${log.w}-${log.n}-${log.k}-${idx}`}
+                    key={log.id ?? `${log.w}-${log.n}-${log.k}-${idx}`}
                     className="border-b last:border-b-0"
                     style={{ borderColor: 'var(--ks-line)' }}
                   >
@@ -242,7 +261,7 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
         <button
           type="button"
           onClick={handleClearClick}
-          disabled={logs.length === 0}
+          disabled={logs.length === 0 || isClearing}
           className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
           style={{
             borderColor: confirmClear ? 'var(--ks-err)' : 'var(--ks-line)',
@@ -250,9 +269,9 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
           }}
         >
           <Trash2 className="h-3.5 w-3.5" />
-          Hapus semua rekap
+          {isClearing ? 'Menghapus…' : 'Hapus semua rekap'}
         </button>
-        {confirmClear && (
+        {confirmClear && !isClearing && (
           <span className="text-xs font-medium" style={{ color: 'var(--ks-err)' }}>
             Klik sekali lagi untuk menghapus.
           </span>

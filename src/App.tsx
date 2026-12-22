@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ClinicHeader } from './components/ClinicHeader';
 import { LoginModal } from './components/LoginModal';
 import { AbsenView } from './components/AbsenView';
@@ -13,7 +14,11 @@ import { RekapView } from './components/RekapView';
 import {
   AttendanceKind,
   AttendanceLog,
-  FIXED_SHIFTS,
+  ClinicServiceInfo,
+  DaySchedule,
+  INITIAL_JADWAL_POLI,
+  INITIAL_SERVICE_INFO,
+  INITIAL_STAFF,
   LOGIN_ALIAS,
   SHIFTS,
   SHIFT_OPEN_MAX_AGE_MS,
@@ -23,15 +28,35 @@ import {
   TabKey,
   formatDuration,
   formatLogTime,
+  getFixedShift,
   getShiftDeltaMinutes,
   isAdmin,
   isShiftStaff,
   loadStoredLogs,
+  loadStoredSchedule,
+  loadStoredServiceInfo,
   loadStoredStaff,
   pad2,
   saveStoredLogs,
+  saveStoredSchedule,
+  saveStoredServiceInfo,
   saveStoredStaff,
 } from './data/clinicData';
+import {
+  addAttendanceLog,
+  clearAllAttendanceLogs,
+  deleteStaffMember,
+  saveDaySchedule,
+  saveServiceInfo,
+  saveStaffMember,
+  seedInitialScheduleToFirestore,
+  seedInitialStaffToFirestore,
+  subscribeAttendanceLogs,
+  subscribeSchedule,
+  subscribeServiceInfo,
+  subscribeStaff,
+  testAndSeedFirestore,
+} from './firebase';
 
 const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [
   { key: 'a', label: 'Absen' },
@@ -53,13 +78,20 @@ export default function App() {
     }
   });
 
-  const [staff] = useState<StaffMember[]>(() => {
-    const loaded = loadStoredStaff();
-    saveStoredStaff(loaded);
-    return loaded;
-  });
+  const [staff, setStaff] = useState<StaffMember[]>(() => loadStoredStaff());
+  const [staffRemoteEmpty, setStaffRemoteEmpty] = useState(false);
+
+  const [schedule, setSchedule] = useState<DaySchedule[]>(() => loadStoredSchedule());
+  const [scheduleRemoteEmpty, setScheduleRemoteEmpty] = useState(false);
+
+  const [serviceInfo, setServiceInfo] = useState<ClinicServiceInfo>(() =>
+    loadStoredServiceInfo()
+  );
 
   const [logs, setLogs] = useState<AttendanceLog[]>(() => loadStoredLogs());
+  const [dbReady, setDbReady] = useState(false);
+  const [isCheckingDb, setIsCheckingDb] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const [me, setMe] = useState<StaffMember | null>(() => {
     try {
@@ -72,6 +104,21 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<TabKey>('a');
+
+  const checkAndConnectFirestore = useCallback(async () => {
+    setIsCheckingDb(true);
+    try {
+      const res = await testAndSeedFirestore();
+      setDbReady(res.available);
+      setSyncError(res.message);
+    } finally {
+      setIsCheckingDb(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkAndConnectFirestore();
+  }, [checkAndConnectFirestore]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -87,6 +134,91 @@ export default function App() {
     }
   }, [isDark]);
 
+  // Realtime sync: Daftar Staf (only attached once Firestore database is confirmed available)
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubscribe = subscribeStaff(
+      (remoteStaff, isEmpty) => {
+        setStaffRemoteEmpty(isEmpty);
+        if (!isEmpty && remoteStaff.length > 0) {
+          setStaff(remoteStaff);
+          saveStoredStaff(remoteStaff);
+          setSyncError(null);
+          setMe((prev) => {
+            if (!prev) return null;
+            const updated = remoteStaff.find((s) => s.uid === prev.uid);
+            return updated ?? prev;
+          });
+        } else if (isEmpty) {
+          setStaff((prev) => (prev.length > 0 ? prev : INITIAL_STAFF));
+        }
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+    return unsubscribe;
+  }, [dbReady]);
+
+  // Realtime sync: Jadwal Poli
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubscribe = subscribeSchedule(
+      (remoteSchedule, isEmpty) => {
+        setScheduleRemoteEmpty(isEmpty);
+        if (!isEmpty && remoteSchedule.length > 0) {
+          setSchedule(remoteSchedule);
+          saveStoredSchedule(remoteSchedule);
+          setSyncError(null);
+        } else if (isEmpty) {
+          setSchedule((prev) => (prev.length > 0 ? prev : INITIAL_JADWAL_POLI));
+        }
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+    return unsubscribe;
+  }, [dbReady]);
+
+  // Realtime sync: Informasi Pelayanan
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubscribe = subscribeServiceInfo(
+      (remoteInfo) => {
+        if (remoteInfo) {
+          setServiceInfo(remoteInfo);
+          saveStoredServiceInfo(remoteInfo);
+        } else {
+          setServiceInfo((prev) => prev ?? INITIAL_SERVICE_INFO);
+        }
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+    return unsubscribe;
+  }, [dbReady]);
+
+  // Realtime sync: Rekap Absensi scoped to active user role
+  useEffect(() => {
+    if (!dbReady || !me) return;
+
+    const unsubscribe = subscribeAttendanceLogs(
+      me,
+      (remoteLogs) => {
+        setLogs(remoteLogs);
+        saveStoredLogs(remoteLogs);
+        setSyncError(null);
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+
+    return unsubscribe;
+  }, [dbReady, me]);
+
   const userIsAdmin = isAdmin(me);
 
   const myLogs = useMemo(() => {
@@ -95,8 +227,12 @@ export default function App() {
   }, [logs, me]);
 
   const handleLogin = (rawUser: string, password: string): boolean => {
-    const mappedUid = LOGIN_ALIAS[rawUser] ?? rawUser;
-    const found = staff.find((s) => s.uid === mappedUid);
+    const found = staff.find(
+      (s) =>
+        s.uid === rawUser ||
+        s.aliasUid === rawUser ||
+        (LOGIN_ALIAS[rawUser] && s.uid === LOGIN_ALIAS[rawUser])
+    );
     if (found && password === rawUser) {
       setMe(found);
       setActiveTab('a');
@@ -120,24 +256,105 @@ export default function App() {
     }
   };
 
-  const appendLog = (entry: AttendanceLog) => {
-    setLogs((prev) => {
-      const next = [...prev, entry];
-      saveStoredLogs(next);
-      return next;
-    });
+  const handleSaveStaff = async (member: StaffMember): Promise<void> => {
+    try {
+      await saveStaffMember(member, me);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan staf ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
   };
 
-  const handleClearLogs = () => {
-    setLogs([]);
-    saveStoredLogs([]);
+  const handleDeleteStaff = async (uid: string): Promise<void> => {
+    try {
+      await deleteStaffMember(uid, me);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menghapus staf dari Firebase.';
+      setSyncError(message);
+    }
   };
 
-  const handleSubmitAttendance = (
+  const handleSeedStaff = async (): Promise<void> => {
+    try {
+      await seedInitialStaffToFirestore(me);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan daftar staf awal ke Firebase.';
+      setSyncError(message);
+    }
+  };
+
+  const handleSaveDay = async (day: DaySchedule): Promise<void> => {
+    try {
+      await saveDaySchedule(day, me);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan jadwal poli ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
+  const handleSaveServiceInfo = async (info: ClinicServiceInfo): Promise<void> => {
+    try {
+      await saveServiceInfo(info, me);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan info pelayanan ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
+  const handleSeedSchedule = async (): Promise<void> => {
+    try {
+      await seedInitialScheduleToFirestore(me);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan jadwal awal ke Firebase.';
+      setSyncError(message);
+    }
+  };
+
+  const handleClearLogs = async (): Promise<void> => {
+    if (!me) return;
+    try {
+      if (dbReady) {
+        await clearAllAttendanceLogs(me);
+      }
+      setLogs([]);
+      saveStoredLogs([]);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menghapus data rekap di Firebase.';
+      setSyncError(message);
+    }
+  };
+
+  const handleSubmitAttendance = async (
     kind: AttendanceKind,
     selectedShift: ShiftKey
-  ): { text: string; isWarning: boolean } | null => {
+  ): Promise<{ text: string; isWarning: boolean } | null> => {
     if (!me) return null;
+
+    if (!dbReady) {
+      return {
+        text:
+          syncError ??
+          'Database Firestore (default) belum siap. Aktifkan di Firebase Console terlebih dahulu.',
+        isWarning: true,
+      };
+    }
 
     const current = new Date();
     const formattedTime = formatLogTime(current);
@@ -156,23 +373,34 @@ export default function App() {
         status = 'Tercatat';
       }
 
-      appendLog({
-        ts: current.getTime(),
-        w: formattedTime,
-        n: me.n,
-        r: me.r,
-        k: kind,
-        m: 'User & Sandi',
-        st: status,
-      });
-
-      return {
-        text: `✓ ${me.n} — absen ${kind.toLowerCase()} berhasil (User & Sandi) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}.`,
-        isWarning: warn,
-      };
+      try {
+        await addAttendanceLog(
+          {
+            uid: me.uid,
+            ts: current.getTime(),
+            w: formattedTime,
+            n: me.n,
+            r: me.r,
+            k: kind,
+            m: 'User & Sandi',
+            st: status,
+          },
+          me
+        );
+        setSyncError(null);
+        return {
+          text: `✓ ${me.n} — absen ${kind.toLowerCase()} berhasil (User & Sandi) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}.`,
+          isWarning: warn,
+        };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Gagal menyimpan absensi ke Firebase.';
+        setSyncError(message);
+        return { text: message, isWarning: true };
+      }
     }
 
-    const activeShift: ShiftKey = FIXED_SHIFTS[me.uid] ?? selectedShift;
+    const activeShift: ShiftKey = getFixedShift(me) ?? selectedShift;
     const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
     const hasFreshOpenShift = Boolean(
       lastMine &&
@@ -198,24 +426,34 @@ export default function App() {
         };
       }
 
-      appendLog({
-        ts: current.getTime(),
-        w: formattedTime,
-        n: me.n,
-        r: me.r,
-        k: 'Masuk',
-        m: 'User & Sandi',
-        st: `Shift ${activeShift}`,
-        sh: activeShift,
-      });
-
-      return {
-        text: `✓ ${me.n} — masuk shift ${activeShift} (${SHIFTS[activeShift].l}) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}. Wajib ${SHIFTS[activeShift].h} jam kerja.`,
-        isWarning: false,
-      };
+      try {
+        await addAttendanceLog(
+          {
+            uid: me.uid,
+            ts: current.getTime(),
+            w: formattedTime,
+            n: me.n,
+            r: me.r,
+            k: 'Masuk',
+            m: 'User & Sandi',
+            st: `Shift ${activeShift}`,
+            sh: activeShift,
+          },
+          me
+        );
+        setSyncError(null);
+        return {
+          text: `✓ ${me.n} — masuk shift ${activeShift} (${SHIFTS[activeShift].l}) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}. Wajib ${SHIFTS[activeShift].h} jam kerja.`,
+          isWarning: false,
+        };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Gagal menyimpan absensi ke Firebase.';
+        setSyncError(message);
+        return { text: message, isWarning: true };
+      }
     }
 
-    // Pulang for shift staff
     if (!hasFreshOpenShift || !lastMine || !lastMine.sh || !lastMine.ts) {
       return {
         text: 'Belum ada absen masuk shift yang aktif. Absen Masuk dulu.',
@@ -231,24 +469,35 @@ export default function App() {
         ? `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (potong gaji)`
         : `Durasi ${formatDuration(durationMinutes)} · Terpenuhi`;
 
-    appendLog({
-      ts: current.getTime(),
-      w: formattedTime,
-      n: me.n,
-      r: me.r,
-      k: 'Pulang',
-      m: 'User & Sandi',
-      st: statusText,
-    });
-
-    return {
-      text:
-        `✓ ${me.n} — pulang. Durasi kerja ${formatDuration(durationMinutes)} dari wajib ${SHIFTS[lastMine.sh].h} jam.` +
-        (deficitMinutes > 0
-          ? ` Kurang ${formatDuration(deficitMinutes)}, gaji dipotong.`
-          : ' Jam kerja terpenuhi.'),
-      isWarning: deficitMinutes > 0,
-    };
+    try {
+      await addAttendanceLog(
+        {
+          uid: me.uid,
+          ts: current.getTime(),
+          w: formattedTime,
+          n: me.n,
+          r: me.r,
+          k: 'Pulang',
+          m: 'User & Sandi',
+          st: statusText,
+        },
+        me
+      );
+      setSyncError(null);
+      return {
+        text:
+          `✓ ${me.n} — pulang. Durasi kerja ${formatDuration(durationMinutes)} dari wajib ${SHIFTS[lastMine.sh].h} jam.` +
+          (deficitMinutes > 0
+            ? ` Kurang ${formatDuration(deficitMinutes)}, gaji dipotong.`
+            : ' Jam kerja terpenuhi.'),
+        isWarning: deficitMinutes > 0,
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan absensi ke Firebase.';
+      setSyncError(message);
+      return { text: message, isWarning: true };
+    }
   };
 
   return (
@@ -293,6 +542,36 @@ export default function App() {
           </nav>
         )}
 
+        {me && syncError && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 text-sm leading-relaxed"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--ks-warn) 14%, var(--ks-card))',
+              borderColor: 'var(--ks-warn)',
+              color: 'var(--ks-warn)',
+            }}
+          >
+            <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{syncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void checkAndConnectFirestore()}
+              disabled={isCheckingDb}
+              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+              style={{
+                borderColor: 'var(--ks-warn)',
+                color: 'var(--ks-warn)',
+              }}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isCheckingDb ? 'animate-spin' : ''}`} />
+              {isCheckingDb ? 'Memeriksa…' : 'Coba Sambungkan Ulang'}
+            </button>
+          </div>
+        )}
+
         {me && (
           <>
             {(!userIsAdmin || activeTab === 'a') && (
@@ -303,8 +582,26 @@ export default function App() {
                 onSubmitAttendance={handleSubmitAttendance}
               />
             )}
-            {userIsAdmin && activeTab === 'j' && <JadwalPoliView />}
-            {userIsAdmin && activeTab === 's' && <StaffView staff={staff} />}
+            {userIsAdmin && activeTab === 'j' && (
+              <JadwalPoliView
+                schedule={schedule}
+                serviceInfo={serviceInfo}
+                scheduleRemoteEmpty={scheduleRemoteEmpty}
+                onSaveDay={handleSaveDay}
+                onSaveServiceInfo={handleSaveServiceInfo}
+                onSeedSchedule={handleSeedSchedule}
+              />
+            )}
+            {userIsAdmin && activeTab === 's' && (
+              <StaffView
+                staff={staff}
+                currentUser={me}
+                staffRemoteEmpty={staffRemoteEmpty}
+                onSaveStaff={handleSaveStaff}
+                onDeleteStaff={handleDeleteStaff}
+                onSeedStaff={handleSeedStaff}
+              />
+            )}
             {userIsAdmin && activeTab === 'r' && (
               <RekapView logs={logs} onClearLogs={handleClearLogs} />
             )}

@@ -1,0 +1,81 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isValidAttendanceLog(data) {
+      return data.keys().hasAll(['uid', 'ts', 'w', 'n', 'r', 'k', 'm', 'st'])
+        && data.keys().hasOnly(['uid', 'ts', 'w', 'n', 'r', 'k', 'm', 'st', 'sh', 'createdAt'])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 32
+        && data.ts is int && data.ts > 0
+        && data.w is string && data.w.size() > 0 && data.w.size() <= 40
+        && data.n is string && data.n.size() > 0 && data.n.size() <= 120
+        && data.r is string && data.r.size() > 0 && data.r.size() <= 80
+        && (data.k == 'Masuk' || data.k == 'Pulang')
+        && data.m is string && data.m.size() > 0 && data.m.size() <= 80
+        && data.st is string && data.st.size() > 0 && data.st.size() <= 180
+        && (!('sh' in data) || (data.sh is string && data.sh.size() <= 40));
+    }
+
+    function isValidStaff(data) {
+      return data.keys().hasAll(['uid', 'n', 'r', 'order', 'isAdmin', 'isShift'])
+        && data.keys().hasOnly(['uid', 'n', 'r', 'order', 'isAdmin', 'isShift', 'fixedShift', 'shiftGroup', 'aliasUid', 'updatedAt'])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 32
+        && data.n is string && data.n.size() > 0 && data.n.size() <= 120
+        && data.r is string && data.r.size() > 0 && data.r.size() <= 80
+        && data.order is int && data.order >= 0
+        && data.isAdmin is bool
+        && data.isShift is bool
+        && (!('fixedShift' in data) || (data.fixedShift is string && data.fixedShift.size() <= 40))
+        && (!('shiftGroup' in data) || data.shiftGroup == 'nurse' || data.shiftGroup == 'petugas')
+        && (!('aliasUid' in data) || (data.aliasUid is string && data.aliasUid.size() <= 32));
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll(['hari', 'order', 'items'])
+        && data.keys().hasOnly(['hari', 'order', 'items', 'catatan', 'updatedAt'])
+        && data.hari is string && data.hari.size() > 0 && data.hari.size() <= 30
+        && data.order is int && data.order >= 0 && data.order <= 6
+        && data.items is list && data.items.size() <= 30
+        && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 300));
+    }
+
+    function isValidServiceInfo(data) {
+      return data.keys().hasAll(['judul', 'layanan', 'alamat', 'catatan'])
+        && data.keys().hasOnly(['judul', 'layanan', 'alamat', 'catatan', 'updatedAt'])
+        && data.judul is string && data.judul.size() > 0 && data.judul.size() <= 80
+        && data.layanan is string && data.layanan.size() <= 120
+        && data.alamat is string && data.alamat.size() <= 300
+        && data.catatan is string && data.catatan.size() <= 400;
+    }
+
+    // Aplikasi menggunakan login nomor user klinik (tanpa Firebase Auth).
+    // Untuk keamanan produksi jangka panjang, disarankan mengaktifkan Firebase Auth.
+    match /attendance_logs/{logId} {
+      allow read: if true;
+      allow create: if isValidAttendanceLog(request.resource.data);
+      allow delete: if true;
+      allow update: if false;
+    }
+
+    match /staff/{uid} {
+      allow read: if true;
+      allow create, update: if isValidStaff(request.resource.data);
+      allow delete: if true;
+    }
+
+    match /jadwal_poli/{dayId} {
+      allow read: if true;
+      allow create, update: if isValidSchedule(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /clinic_info/{infoId} {
+      allow read: if true;
+      allow create, update: if isValidServiceInfo(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
