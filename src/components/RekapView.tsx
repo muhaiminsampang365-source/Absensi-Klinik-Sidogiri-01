@@ -1,0 +1,263 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Download, Search, Trash2 } from 'lucide-react';
+import {
+  AttendanceKind,
+  AttendanceLog,
+  exportLogsToCsv,
+  isWarningStatus,
+} from '../data/clinicData';
+
+interface RekapViewProps {
+  logs: AttendanceLog[];
+  onClearLogs: () => void;
+}
+
+export function RekapView({ logs, onClearLogs }: RekapViewProps) {
+  const [query, setQuery] = useState('');
+  const [kindFilter, setKindFilter] = useState<'Semua' | AttendanceKind>('Semua');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const timer = window.setTimeout(() => setConfirmClear(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmClear]);
+
+  const summary = useMemo(() => {
+    let masuk = 0;
+    let pulang = 0;
+    let warning = 0;
+    for (const l of logs) {
+      if (l.k === 'Masuk') masuk += 1;
+      if (l.k === 'Pulang') pulang += 1;
+      if (isWarningStatus(l.st)) warning += 1;
+    }
+    return { total: logs.length, masuk, pulang, warning };
+  }, [logs]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [...logs]
+      .reverse()
+      .slice(0, 200)
+      .filter((l) => {
+        const matchKind = kindFilter === 'Semua' || l.k === kindFilter;
+        const matchQuery =
+          !q ||
+          l.n.toLowerCase().includes(q) ||
+          l.r.toLowerCase().includes(q) ||
+          l.st.toLowerCase().includes(q);
+        return matchKind && matchQuery;
+      });
+  }, [logs, query, kindFilter]);
+
+  const handleClearClick = () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+    } else {
+      onClearLogs();
+      setConfirmClear(false);
+    }
+  };
+
+  return (
+    <section
+      className="rounded-2xl border p-5 sm:p-6 shadow-sm"
+      style={{
+        backgroundColor: 'var(--ks-card)',
+        borderColor: 'var(--ks-line)',
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2
+          className="font-display font-semibold text-2xl leading-tight tracking-[0.02em]"
+          style={{ color: 'var(--ks-accent)' }}
+        >
+          Rekap Kehadiran
+        </h2>
+        <button
+          type="button"
+          onClick={() => exportLogsToCsv(logs)}
+          disabled={logs.length === 0}
+          className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+          style={{
+            borderColor: 'var(--ks-line)',
+            color: 'var(--ks-ink)',
+            backgroundColor: 'var(--ks-bg)',
+          }}
+        >
+          <Download className="h-3.5 w-3.5" />
+          Unduh CSV
+        </button>
+      </div>
+
+      <div
+        className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 pb-4 border-b"
+        style={{ borderColor: 'var(--ks-line)' }}
+      >
+        <div>
+          <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
+            Total Tercatat
+          </div>
+          <div className="text-2xl font-display font-semibold tabular-nums mt-0.5" style={{ color: 'var(--ks-ink)' }}>
+            {summary.total}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
+            Absen Masuk
+          </div>
+          <div className="text-2xl font-display font-semibold tabular-nums mt-0.5" style={{ color: 'var(--ks-accent)' }}>
+            {summary.masuk}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
+            Absen Pulang
+          </div>
+          <div className="text-2xl font-display font-semibold tabular-nums mt-0.5" style={{ color: 'var(--ks-ok)' }}>
+            {summary.pulang}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
+            Terlambat / Kurang
+          </div>
+          <div className="text-2xl font-display font-semibold tabular-nums mt-0.5" style={{ color: 'var(--ks-warn)' }}>
+            {summary.warning}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2.5 mb-4">
+        <div className="relative flex-1">
+          <Search
+            className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: 'var(--ks-mut)' }}
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari nama, jabatan, atau status…"
+            aria-label="Cari rekap kehadiran"
+            className="w-full min-h-[42px] pl-10 pr-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ks-accent)]/35"
+            style={{
+              backgroundColor: 'var(--ks-bg)',
+              borderColor: 'var(--ks-line)',
+              color: 'var(--ks-ink)',
+            }}
+          />
+        </div>
+        <div className="flex items-center gap-1 p-1 rounded-xl" style={{ backgroundColor: 'var(--ks-bg)' }}>
+          {(['Semua', 'Masuk', 'Pulang'] as const).map((item) => {
+            const active = kindFilter === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setKindFilter(item)}
+                className="px-3 min-h-[34px] rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                style={{
+                  backgroundColor: active ? 'var(--ks-card)' : 'transparent',
+                  color: active ? 'var(--ks-accent)' : 'var(--ks-mut)',
+                }}
+              >
+                {item}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="border-b" style={{ borderColor: 'var(--ks-line)' }}>
+              <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
+                Waktu
+              </th>
+              <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
+                Nama
+              </th>
+              <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
+                Jenis
+              </th>
+              <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
+                Metode
+              </th>
+              <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
+                  Belum ada data absensi.
+                </td>
+              </tr>
+            ) : (
+              filtered.map((log, idx) => {
+                const warn = isWarningStatus(log.st);
+                return (
+                  <tr
+                    key={`${log.w}-${log.n}-${log.k}-${idx}`}
+                    className="border-b last:border-b-0"
+                    style={{ borderColor: 'var(--ks-line)' }}
+                  >
+                    <td className="py-3 px-2 tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-ink)' }}>
+                      {log.w}
+                    </td>
+                    <td className="py-3 px-2">
+                      <div className="font-medium" style={{ color: 'var(--ks-ink)' }}>
+                        {log.n}
+                      </div>
+                      <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
+                        {log.r}
+                      </div>
+                    </td>
+                    <td className="py-3 px-2 whitespace-nowrap" style={{ color: 'var(--ks-ink)' }}>
+                      {log.k}
+                    </td>
+                    <td className="py-3 px-2 whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                      {log.m}
+                    </td>
+                    <td
+                      className="py-3 px-2 font-semibold text-xs sm:text-sm"
+                      style={{ color: warn ? 'var(--ks-warn)' : 'var(--ks-ok)' }}
+                    >
+                      {log.st}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-5 pt-4 border-t flex flex-wrap items-center gap-3" style={{ borderColor: 'var(--ks-line)' }}>
+        <button
+          type="button"
+          onClick={handleClearClick}
+          disabled={logs.length === 0}
+          className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+          style={{
+            borderColor: confirmClear ? 'var(--ks-err)' : 'var(--ks-line)',
+            color: confirmClear ? 'var(--ks-err)' : 'var(--ks-mut)',
+          }}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Hapus semua rekap
+        </button>
+        {confirmClear && (
+          <span className="text-xs font-medium" style={{ color: 'var(--ks-err)' }}>
+            Klik sekali lagi untuk menghapus.
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}

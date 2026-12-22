@@ -1,0 +1,6 @@
+{
+  "name": "Absensi Klinik Sidogiri",
+  "description": "Sistem absensi dokter dan tenaga paramedis Klinik Pratama Sidogiri dengan verifikasi lokasi GPS, manajemen shift, jadwal poli, daftar staf, dan rekap kehadiran harian.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
