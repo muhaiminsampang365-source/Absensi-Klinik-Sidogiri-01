@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, LogOut, MapPin, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Clock, Lock, LogOut, MapPin, AlertTriangle } from 'lucide-react';
 import {
   AttendanceKind,
   AttendanceLog,
   CLINIC_LOCATION,
   SHIFTS,
-  SHIFT_OPEN_MAX_AGE_MS,
   ShiftKey,
   StaffMember,
   calculateDistanceMeters,
   detectAutoShift,
   getFixedShift,
   getShiftOptionsForUser,
+  isActiveOpenCheckIn,
   isPetugasStaff,
   isShiftStaff,
   isWarningStatus,
@@ -78,14 +78,14 @@ export function AbsenView({
   }, [feedback]);
 
   const lastLog = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
-  const openShift =
-    lastLog &&
-    lastLog.k === 'Masuk' &&
-    lastLog.sh &&
-    lastLog.ts &&
-    Date.now() - lastLog.ts < SHIFT_OPEN_MAX_AGE_MS
-      ? lastLog
-      : null;
+  const activeCheckIn = isActiveOpenCheckIn(lastLog) ? lastLog : null;
+  const hasActiveCheckIn = Boolean(activeCheckIn);
+
+  useEffect(() => {
+    if (hasActiveCheckIn) {
+      setKind('Pulang');
+    }
+  }, [hasActiveCheckIn]);
 
   const handleAbsenClick = () => {
     if (!navigator.geolocation) {
@@ -126,11 +126,15 @@ export function AbsenView({
           return;
         }
 
+        const effectiveKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : kind;
         setIsSaving(true);
-        void onSubmitAttendance(kind, fixedShift ?? shiftSel)
+        void onSubmitAttendance(effectiveKind, fixedShift ?? shiftSel)
           .then((result) => {
             if (result) {
               setFeedback(result);
+              if (effectiveKind === 'Pulang' && result.text.startsWith('✓')) {
+                setKind('Masuk');
+              }
             }
           })
           .finally(() => {
@@ -233,19 +237,22 @@ export function AbsenView({
             </span>
             <div className="grid grid-cols-2 gap-2.5">
               {(['Masuk', 'Pulang'] as const).map((item) => {
-                const active = kind === item;
+                const locked = item === 'Masuk' && hasActiveCheckIn;
+                const active = hasActiveCheckIn ? item === 'Pulang' : kind === item;
                 return (
                   <button
                     key={item}
                     type="button"
+                    disabled={locked}
                     onClick={() => {
+                      if (locked) return;
                       setKind(item);
                       if (item === 'Masuk' && userIsShift && !fixedShift) {
                         const detected = detectAutoShift(me);
                         if (detected) setShiftSel(detected);
                       }
                     }}
-                    className="min-h-[46px] px-4 rounded-xl border text-sm font-semibold transition-all cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[46px] px-4 rounded-xl border text-sm font-semibold transition-all whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                     style={{
                       borderColor: active ? 'var(--ks-gold)' : 'var(--ks-line)',
                       backgroundColor: active
@@ -254,11 +261,19 @@ export function AbsenView({
                       color: active ? 'var(--ks-ink)' : 'var(--ks-mut)',
                     }}
                   >
+                    {locked && <Lock className="h-3.5 w-3.5 shrink-0" />}
                     {item}
                   </button>
                 );
               })}
             </div>
+            {hasActiveCheckIn && activeCheckIn && (
+              <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+                Tombol <strong>Masuk</strong> terkunci karena Anda sudah tercatat masuk sejak{' '}
+                <span className="tabular-nums font-medium">{activeCheckIn.w}</span>. Silakan tekan{' '}
+                <strong>Pulang</strong> saat jam kerja selesai.
+              </p>
+            )}
           </div>
 
           {showShiftPicker && (
@@ -301,8 +316,8 @@ export function AbsenView({
               </div>
               <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
                 {isPetugasStaff(me)
-                  ? 'Wajib bekerja 8 jam per shift. Jika kurang, gaji dipotong sesuai kekurangan jam.'
-                  : 'Wajib bekerja 7 jam (shift malam 10 jam). Jika kurang, gaji dipotong sesuai kekurangan jam.'}
+                  ? 'Wajib 8 jam per shift. Keterlambatan atau kekurangan jam pada shift 8 jam mengurangi bisyarah.'
+                  : 'Wajib 7 jam (Pagi/Siang) dan 10 jam (Malam). Keterlambatan atau kekurangan jam pada semua shift mengurangi bisyarah.'}
               </p>
             </div>
           )}
@@ -354,7 +369,7 @@ export function AbsenView({
       </section>
 
       <aside className="lg:col-span-5 space-y-4">
-        {openShift && (
+        {activeCheckIn && (
           <div
             className="rounded-2xl border p-5 shadow-sm"
             style={{
@@ -364,16 +379,28 @@ export function AbsenView({
           >
             <div className="flex items-center gap-2 mb-2" style={{ color: 'var(--ks-accent)' }}>
               <Clock className="h-4 w-4" />
-              <h3 className="font-display font-semibold text-xl">Shift Aktif</h3>
+              <h3 className="font-display font-semibold text-xl">
+                {activeCheckIn.sh ? 'Shift Aktif' : 'Absen Masuk Aktif'}
+              </h3>
             </div>
             <p className="text-sm leading-relaxed" style={{ color: 'var(--ks-ink)' }}>
-              Anda tercatat masuk <strong>shift {openShift.sh}</strong> sejak{' '}
-              <span className="tabular-nums">{openShift.w}</span>. Jangan lupa pilih{' '}
-              <strong>Pulang</strong> saat jam kerja selesai.
+              {activeCheckIn.sh ? (
+                <>
+                  Anda tercatat masuk <strong>shift {activeCheckIn.sh}</strong> sejak{' '}
+                  <span className="tabular-nums">{activeCheckIn.w}</span>. Hanya tombol{' '}
+                  <strong>Pulang</strong> yang aktif sampai Anda absen pulang.
+                </>
+              ) : (
+                <>
+                  Anda tercatat <strong>masuk</strong> sejak{' '}
+                  <span className="tabular-nums">{activeCheckIn.w}</span>. Hanya tombol{' '}
+                  <strong>Pulang</strong> yang aktif sampai Anda absen pulang.
+                </>
+              )}
             </p>
-            {openShift.sh && (
+            {activeCheckIn.sh && (
               <p className="mt-1.5 text-xs tabular-nums" style={{ color: 'var(--ks-mut)' }}>
-                Jam shift {SHIFTS[openShift.sh].l} WIB · Wajib {SHIFTS[openShift.sh].h} jam
+                Jam shift {SHIFTS[activeCheckIn.sh].l} WIB · Wajib {SHIFTS[activeCheckIn.sh].h} jam
               </p>
             )}
           </div>

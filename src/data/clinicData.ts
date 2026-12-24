@@ -326,6 +326,94 @@ export function formatDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)} jam ${minutes % 60} menit`;
 }
 
+export function formatLateMinutes(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  if (safe < 60) return `${safe} menit`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m === 0 ? `${h} jam` : `${h} jam ${m} menit`;
+}
+
+export function isDeductionShift(shift?: ShiftKey): boolean {
+  if (!shift) return false;
+  return Boolean(SHIFTS[shift]);
+}
+
+export function isSameLocalDate(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+export function isActiveOpenCheckIn(
+  lastLog: AttendanceLog | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!lastLog || lastLog.k !== 'Masuk' || !lastLog.ts) return false;
+  const ageMs = nowMs - lastLog.ts;
+  if (ageMs < 0 || ageMs >= SHIFT_OPEN_MAX_AGE_MS) return false;
+  if (lastLog.sh) {
+    return true;
+  }
+  return isSameLocalDate(new Date(lastLog.ts), new Date(nowMs));
+}
+
+function parseMinutesFragment(fragment: string): number {
+  const hmMatch = fragment.match(/(\d+)\s*jam\s*(\d+)\s*menit/i);
+  if (hmMatch) {
+    return Number(hmMatch[1]) * 60 + Number(hmMatch[2]);
+  }
+  const hMatch = fragment.match(/(\d+)\s*jam/i);
+  if (hMatch) {
+    return Number(hMatch[1]) * 60;
+  }
+  const mMatch = fragment.match(/(\d+)\s*menit/i);
+  if (mMatch) {
+    return Number(mMatch[1]);
+  }
+  return 0;
+}
+
+export interface ParsedAttendanceMetrics {
+  lateMinutes: number;
+  deficitMinutes: number;
+  totalMinutes: number;
+  isDeductionEligible: boolean;
+  potongBisyarah: boolean;
+  deductibleMinutes: number;
+}
+
+export function parseAttendanceMetrics(log: AttendanceLog): ParsedAttendanceMetrics {
+  const text = log.st || '';
+  const lateSeg = text.match(/Telat\s+((?:\d+\s*jam(?:\s*\d+\s*menit)?)|(?:\d+\s*menit))/i);
+  const deficitSeg = text.match(/Kurang\s+((?:\d+\s*jam(?:\s*\d+\s*menit)?)|(?:\d+\s*menit))/i);
+
+  const lateMinutes = lateSeg ? parseMinutesFragment(lateSeg[1]) : 0;
+  const deficitMinutes = deficitSeg ? parseMinutesFragment(deficitSeg[1]) : 0;
+  const totalMinutes = lateMinutes + deficitMinutes;
+
+  const hasPotongFlag = /potong bisyarah|potong gaji/i.test(text);
+  const hasTidakMengurangiFlag = /tidak mengurangi/i.test(text);
+  const isDeductionEligible = log.sh
+    ? isDeductionShift(log.sh)
+    : hasPotongFlag && !hasTidakMengurangiFlag;
+
+  const potongBisyarah = Boolean(
+    hasPotongFlag || (!hasTidakMengurangiFlag && isDeductionEligible && totalMinutes > 0)
+  );
+
+  return {
+    lateMinutes,
+    deficitMinutes,
+    totalMinutes,
+    isDeductionEligible,
+    potongBisyarah,
+    deductibleMinutes: potongBisyarah ? totalMinutes : 0,
+  };
+}
+
 export function isAdmin(user: StaffMember | null): boolean {
   if (!user) return false;
   if (typeof user.isAdmin === 'boolean') return user.isAdmin;
@@ -370,7 +458,7 @@ export function detectAutoShift(user: StaffMember, date = new Date()): ShiftKey 
 }
 
 export function isWarningStatus(status: string): boolean {
-  return /Terlambat|Kurang/.test(status);
+  return /Telat|Terlambat|Kurang/i.test(status);
 }
 
 export function calculateDistanceMeters(
@@ -485,9 +573,36 @@ export function saveStoredServiceInfo(info: ClinicServiceInfo): void {
 }
 
 export function exportLogsToCsv(logs: AttendanceLog[]): void {
-  const header = ['Waktu', 'Nama', 'Jabatan', 'Jenis', 'Metode', 'Status'];
-  const escapeCsv = (value: string) => `"${String(value).replace(/"/g, '""')}"`;
-  const rows = logs.map((l) => [l.w, l.n, l.r, l.k, l.m, l.st].map(escapeCsv).join(','));
+  const header = [
+    'Waktu',
+    'Nama',
+    'Jabatan',
+    'Jenis',
+    'Shift',
+    'Metode',
+    'Telat (Menit)',
+    'Kurang (Menit)',
+    'Potong Bisyarah',
+    'Status',
+  ];
+  const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+  const rows = logs.map((l) => {
+    const m = parseAttendanceMetrics(l);
+    return [
+      l.w,
+      l.n,
+      l.r,
+      l.k,
+      l.sh ?? '-',
+      l.m,
+      m.lateMinutes,
+      m.deficitMinutes,
+      m.potongBisyarah ? 'Ya' : 'Tidak',
+      l.st,
+    ]
+      .map(escapeCsv)
+      .join(',');
+  });
   const csv = [header.join(','), ...rows].join('\r\n');
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -503,17 +618,37 @@ export function exportLogsToCsv(logs: AttendanceLog[]): void {
 
 export function exportLogsToExcel(logs: AttendanceLog[]): void {
   const now = new Date();
-  const header = ['No', 'Waktu', 'Nama', 'Jabatan', 'Jenis', 'Shift', 'Metode', 'Status'];
-  const dataRows = logs.map((l, idx) => [
-    idx + 1,
-    l.w,
-    l.n,
-    l.r,
-    l.k,
-    l.sh ?? '-',
-    l.m,
-    l.st,
-  ]);
+  const header = [
+    'No',
+    'Waktu',
+    'Nama',
+    'Jabatan',
+    'Jenis',
+    'Shift',
+    'Metode',
+    'Telat (Menit)',
+    'Kurang (Menit)',
+    'Potong Bisyarah',
+    'Nominal Potongan (Rp)',
+    'Status',
+  ];
+  const dataRows = logs.map((l, idx) => {
+    const m = parseAttendanceMetrics(l);
+    return [
+      idx + 1,
+      l.w,
+      l.n,
+      l.r,
+      l.k,
+      l.sh ?? '-',
+      l.m,
+      m.lateMinutes,
+      m.deficitMinutes,
+      m.potongBisyarah ? 'Ya' : 'Tidak',
+      '',
+      l.st,
+    ];
+  });
 
   const detailSheet = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
   detailSheet['!cols'] = [
@@ -523,17 +658,26 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
     { wch: 22 },
     { wch: 10 },
     { wch: 16 },
+    { wch: 15 },
+    { wch: 14 },
+    { wch: 15 },
     { wch: 16 },
-    { wch: 36 },
+    { wch: 22 },
+    { wch: 44 },
   ];
 
   let masuk = 0;
   let pulang = 0;
-  let warning = 0;
+  let potongCount = 0;
+  let totalDeductibleMinutes = 0;
   for (const l of logs) {
     if (l.k === 'Masuk') masuk += 1;
     if (l.k === 'Pulang') pulang += 1;
-    if (isWarningStatus(l.st)) warning += 1;
+    const m = parseAttendanceMetrics(l);
+    if (m.potongBisyarah) {
+      potongCount += 1;
+      totalDeductibleMinutes += m.deductibleMinutes;
+    }
   }
 
   const summarySheet = XLSX.utils.aoa_to_sheet([
@@ -543,9 +687,11 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
     ['Total Tercatat', logs.length],
     ['Absen Masuk', masuk],
     ['Absen Pulang', pulang],
-    ['Terlambat / Kurang Jam', warning],
+    ['Kejadian Potong Bisyarah (Semua Shift)', potongCount],
+    ['Total Menit Kena Potong (Semua Shift)', totalDeductibleMinutes],
+    ['Keterangan Aturan', 'Potongan berlaku untuk seluruh staf shift wajib 7 jam, 8 jam, dan 10 jam (Malam). Staf non-shift tidak mengurangi.'],
   ]);
-  summarySheet['!cols'] = [{ wch: 26 }, { wch: 34 }];
+  summarySheet['!cols'] = [{ wch: 40 }, { wch: 64 }];
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, detailSheet, 'Rekap Kehadiran');

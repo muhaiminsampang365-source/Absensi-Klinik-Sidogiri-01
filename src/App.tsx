@@ -21,16 +21,18 @@ import {
   INITIAL_STAFF,
   LOGIN_ALIAS,
   SHIFTS,
-  SHIFT_OPEN_MAX_AGE_MS,
   STORAGE_KEYS,
   ShiftKey,
   StaffMember,
   TabKey,
   formatDuration,
+  formatLateMinutes,
   formatLogTime,
   getFixedShift,
   getShiftDeltaMinutes,
+  isActiveOpenCheckIn,
   isAdmin,
+  isDeductionShift,
   isShiftStaff,
   loadStoredLogs,
   loadStoredSchedule,
@@ -358,18 +360,31 @@ export default function App() {
 
     const current = new Date();
     const formattedTime = formatLogTime(current);
+    const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
+    const hasOpenCheckIn = isActiveOpenCheckIn(lastMine, current.getTime());
 
     if (!isShiftStaff(me)) {
+      if (kind === 'Masuk' && hasOpenCheckIn && lastMine) {
+        return {
+          text: `Anda sudah tercatat masuk sejak ${lastMine.w}. Silakan tekan tombol Pulang terlebih dahulu.`,
+          isWarning: true,
+        };
+      }
+
       let status = 'Tepat waktu';
       let warn = false;
-      if (
-        kind === 'Masuk' &&
-        (current.getHours() > 8 || (current.getHours() === 8 && current.getMinutes() > 0))
-      ) {
-        status = 'Terlambat';
-        warn = true;
-      }
-      if (kind === 'Pulang') {
+      let feedbackSuffix = '';
+
+      if (kind === 'Masuk') {
+        const nowMin = current.getHours() * 60 + current.getMinutes();
+        const lateMinutes = Math.max(0, nowMin - 480);
+        if (lateMinutes > 0) {
+          const lateLabel = formatLateMinutes(lateMinutes);
+          status = `Telat ${lateLabel} (tidak mengurangi)`;
+          warn = true;
+          feedbackSuffix = ` Telat ${lateLabel} (tidak mengurangi bisyarah).`;
+        }
+      } else {
         status = 'Tercatat';
       }
 
@@ -389,7 +404,7 @@ export default function App() {
         );
         setSyncError(null);
         return {
-          text: `✓ ${me.n} — absen ${kind.toLowerCase()} berhasil (User & Sandi) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}.`,
+          text: `✓ ${me.n} — absen ${kind.toLowerCase()} berhasil pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}.${feedbackSuffix}`,
           isWarning: warn,
         };
       } catch (err) {
@@ -401,19 +416,12 @@ export default function App() {
     }
 
     const activeShift: ShiftKey = getFixedShift(me) ?? selectedShift;
-    const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
-    const hasFreshOpenShift = Boolean(
-      lastMine &&
-        lastMine.k === 'Masuk' &&
-        lastMine.sh &&
-        lastMine.ts &&
-        current.getTime() - lastMine.ts < SHIFT_OPEN_MAX_AGE_MS
-    );
+    const hasFreshOpenShift = Boolean(hasOpenCheckIn && lastMine?.sh);
 
     if (kind === 'Masuk') {
-      if (hasFreshOpenShift && lastMine) {
+      if (hasOpenCheckIn && lastMine) {
         return {
-          text: `Anda masih tercatat masuk shift ${lastMine.sh} sejak ${lastMine.w}. Absen pulang dulu.`,
+          text: `Anda masih tercatat masuk${lastMine.sh ? ` shift ${lastMine.sh}` : ''} sejak ${lastMine.w}. Absen pulang dulu.`,
           isWarning: true,
         };
       }
@@ -426,6 +434,16 @@ export default function App() {
         };
       }
 
+      const lateMinutes = delta > 0 ? delta : 0;
+      const eligible = isDeductionShift(activeShift);
+      const lateLabel = formatLateMinutes(lateMinutes);
+      const statusText =
+        lateMinutes > 0
+          ? eligible
+            ? `Shift ${activeShift} · Telat ${lateLabel} (potong bisyarah)`
+            : `Shift ${activeShift} · Telat ${lateLabel} (tidak mengurangi)`
+          : `Shift ${activeShift} · Tepat waktu`;
+
       try {
         await addAttendanceLog(
           {
@@ -436,15 +454,21 @@ export default function App() {
             r: me.r,
             k: 'Masuk',
             m: 'User & Sandi',
-            st: `Shift ${activeShift}`,
+            st: statusText,
             sh: activeShift,
           },
           me
         );
         setSyncError(null);
         return {
-          text: `✓ ${me.n} — masuk shift ${activeShift} (${SHIFTS[activeShift].l}) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}. Wajib ${SHIFTS[activeShift].h} jam kerja.`,
-          isWarning: false,
+          text:
+            `✓ ${me.n} — masuk shift ${activeShift} (${SHIFTS[activeShift].l}) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}. Wajib ${SHIFTS[activeShift].h} jam.` +
+            (lateMinutes > 0
+              ? eligible
+                ? ` Telat ${lateLabel} (masuk hitungan potong bisyarah).`
+                : ` Telat ${lateLabel} (tidak mengurangi bisyarah).`
+              : ' Tepat waktu.'),
+          isWarning: lateMinutes > 0,
         };
       } catch (err) {
         const message =
@@ -464,9 +488,12 @@ export default function App() {
     const durationMinutes = Math.floor((current.getTime() - lastMine.ts) / 60000);
     const requiredMinutes = SHIFTS[lastMine.sh].h * 60;
     const deficitMinutes = Math.max(0, requiredMinutes - durationMinutes);
+    const eligible = isDeductionShift(lastMine.sh);
     const statusText =
       deficitMinutes > 0
-        ? `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (potong gaji)`
+        ? eligible
+          ? `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (potong bisyarah)`
+          : `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (tidak mengurangi)`
         : `Durasi ${formatDuration(durationMinutes)} · Terpenuhi`;
 
     try {
@@ -480,6 +507,7 @@ export default function App() {
           k: 'Pulang',
           m: 'User & Sandi',
           st: statusText,
+          sh: lastMine.sh,
         },
         me
       );
@@ -488,7 +516,9 @@ export default function App() {
         text:
           `✓ ${me.n} — pulang. Durasi kerja ${formatDuration(durationMinutes)} dari wajib ${SHIFTS[lastMine.sh].h} jam.` +
           (deficitMinutes > 0
-            ? ` Kurang ${formatDuration(deficitMinutes)}, gaji dipotong.`
+            ? eligible
+              ? ` Kurang ${formatDuration(deficitMinutes)} (masuk hitungan potong bisyarah).`
+              : ` Kurang ${formatDuration(deficitMinutes)} (tidak mengurangi bisyarah).`
             : ' Jam kerja terpenuhi.'),
         isWarning: deficitMinutes > 0,
       };

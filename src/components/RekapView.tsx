@@ -5,7 +5,9 @@ import {
   AttendanceLog,
   exportLogsToCsv,
   exportLogsToExcel,
+  formatLateMinutes,
   isWarningStatus,
+  parseAttendanceMetrics,
 } from '../data/clinicData';
 
 interface RekapViewProps {
@@ -35,13 +37,18 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
   const summary = useMemo(() => {
     let masuk = 0;
     let pulang = 0;
-    let warning = 0;
+    let potongCount = 0;
+    let totalDeductibleMinutes = 0;
     for (const l of logs) {
       if (l.k === 'Masuk') masuk += 1;
       if (l.k === 'Pulang') pulang += 1;
-      if (isWarningStatus(l.st)) warning += 1;
+      const metrics = parseAttendanceMetrics(l);
+      if (metrics.potongBisyarah) {
+        potongCount += 1;
+        totalDeductibleMinutes += metrics.deductibleMinutes;
+      }
     }
-    return { total: logs.length, masuk, pulang, warning };
+    return { total: logs.length, masuk, pulang, potongCount, totalDeductibleMinutes };
   }, [logs]);
 
   const filtered = useMemo(() => {
@@ -172,13 +179,28 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
         </div>
         <div>
           <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
-            Terlambat / Kurang
+            Kena Potong (Shift)
           </div>
-          <div className="text-2xl font-display font-semibold tabular-nums mt-0.5" style={{ color: 'var(--ks-warn)' }}>
-            {summary.warning}
+          <div className="flex items-baseline gap-2 mt-0.5">
+            <span
+              className="text-2xl font-display font-semibold tabular-nums"
+              style={{ color: 'var(--ks-warn)' }}
+            >
+              {summary.potongCount}
+            </span>
+            <span className="text-xs tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+              {summary.totalDeductibleMinutes > 0
+                ? `${summary.totalDeductibleMinutes} menit`
+                : '0 menit'}
+            </span>
           </div>
         </div>
       </div>
+
+      <p className="mb-4 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+        Potongan bisyarah dihitung otomatis untuk seluruh staf shift wajib <strong>7 jam</strong>,{' '}
+        <strong>8 jam</strong>, dan <strong>10 jam (Malam)</strong>. Keterlambatan staf non-shift tetap tercatat tanpa mengurangi bisyarah.
+      </p>
 
       <div className="flex flex-col sm:flex-row gap-2.5 mb-4">
         <div className="relative flex-1">
@@ -238,20 +260,26 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
                 Metode
               </th>
               <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
-                Status
+                Telat / Kurang
+              </th>
+              <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
+                Status &amp; Bisyarah
               </th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
+                <td colSpan={6} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
                   Belum ada data absensi.
                 </td>
               </tr>
             ) : (
               filtered.map((log, idx) => {
                 const warn = isWarningStatus(log.st);
+                const metrics = parseAttendanceMetrics(log);
+                const minuteLabel =
+                  metrics.totalMinutes > 0 ? formatLateMinutes(metrics.totalMinutes) : '—';
                 return (
                   <tr
                     key={log.id ?? `${log.w}-${log.n}-${log.k}-${idx}`}
@@ -267,6 +295,7 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
                       </div>
                       <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
                         {log.r}
+                        {log.sh ? ` · ${log.sh}` : ''}
                       </div>
                     </td>
                     <td className="py-3 px-2 whitespace-nowrap" style={{ color: 'var(--ks-ink)' }}>
@@ -276,10 +305,42 @@ export function RekapView({ logs, onClearLogs }: RekapViewProps) {
                       {log.m}
                     </td>
                     <td
-                      className="py-3 px-2 font-semibold text-xs sm:text-sm"
-                      style={{ color: warn ? 'var(--ks-warn)' : 'var(--ks-ok)' }}
+                      className="py-3 px-2 whitespace-nowrap tabular-nums text-xs sm:text-sm font-medium"
+                      style={{
+                        color: metrics.potongBisyarah
+                          ? 'var(--ks-warn)'
+                          : metrics.totalMinutes > 0
+                            ? 'var(--ks-mut)'
+                            : 'var(--ks-mut)',
+                      }}
                     >
-                      {log.st}
+                      {minuteLabel}
+                    </td>
+                    <td className="py-3 px-2 text-xs sm:text-sm">
+                      <div
+                        className="font-semibold"
+                        style={{
+                          color: metrics.potongBisyarah
+                            ? 'var(--ks-warn)'
+                            : warn
+                              ? 'var(--ks-mut)'
+                              : 'var(--ks-ok)',
+                        }}
+                      >
+                        {log.st}
+                      </div>
+                      {metrics.totalMinutes > 0 && (
+                        <div
+                          className="text-[11px] mt-0.5 font-medium"
+                          style={{
+                            color: metrics.potongBisyarah ? 'var(--ks-warn)' : 'var(--ks-ok)',
+                          }}
+                        >
+                          {metrics.potongBisyarah
+                            ? 'Potong bisyarah (shift 7/8/10 jam)'
+                            : 'Tidak mengurangi bisyarah'}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );
