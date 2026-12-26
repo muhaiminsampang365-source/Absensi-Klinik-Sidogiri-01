@@ -258,7 +258,7 @@ function mapDocToLog(id: string, data: Record<string, unknown>): AttendanceLog {
     n: typeof data.n === 'string' ? data.n : '',
     r: typeof data.r === 'string' ? data.r : '',
     k: kind,
-    m: typeof data.m === 'string' ? data.m : 'User & Sandi',
+    m: typeof data.m === 'string' ? data.m : 'ID Personalia',
     st: typeof data.st === 'string' ? data.st : '',
     sh: typeof data.sh === 'string' ? (data.sh as ShiftKey) : undefined,
   };
@@ -290,6 +290,27 @@ export function subscribeAttendanceLogs(
       onError(formatFirebaseUserMessage(error));
     }
   );
+}
+
+export async function fetchLatestLogForStaff(
+  member: Pick<StaffMember, 'n'>
+): Promise<AttendanceLog | null> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.logs),
+      where('n', '==', member.n),
+      limit(100)
+    );
+    const snapshot = await getDocs(q);
+    if (snapshot.empty) return null;
+    const items = snapshot.docs.map((d) =>
+      mapDocToLog(d.id, d.data() as Record<string, unknown>)
+    );
+    items.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+    return items[items.length - 1] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function addAttendanceLog(

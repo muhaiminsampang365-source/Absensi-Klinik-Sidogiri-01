@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Clock, Lock, LogOut, MapPin, AlertTriangle } from 'lucide-react';
 import {
   AttendanceKind,
@@ -9,9 +9,13 @@ import {
   StaffMember,
   calculateDistanceMeters,
   detectAutoShift,
+  formatClock,
+  formatDuration,
+  formatFullDateId,
   getFixedShift,
   getShiftOptionsForUser,
   isActiveOpenCheckIn,
+  isMobileDevice,
   isPetugasStaff,
   isShiftStaff,
   isWarningStatus,
@@ -25,7 +29,11 @@ interface FeedbackState {
 
 interface AbsenViewProps {
   me: StaffMember;
+  now: Date;
   myLogs: AttendanceLog[];
+  autoAbsenPending?: boolean;
+  logsLoaded?: boolean;
+  onAutoAbsenHandled?: () => void;
   onLogout: () => void;
   onSubmitAttendance: (
     kind: AttendanceKind,
@@ -35,7 +43,11 @@ interface AbsenViewProps {
 
 export function AbsenView({
   me,
+  now,
   myLogs,
+  autoAbsenPending = false,
+  logsLoaded = false,
+  onAutoAbsenHandled,
   onLogout,
   onSubmitAttendance,
 }: AbsenViewProps) {
@@ -51,6 +63,7 @@ export function AbsenView({
   const [isCheckingGps, setIsCheckingGps] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+  const autoTriggeredRef = useRef(false);
 
   const userIsShift = isShiftStaff(me);
   const fixedShift = getFixedShift(me);
@@ -69,13 +82,8 @@ export function AbsenView({
       setShiftSel('Pagi');
     }
     setFeedback(null);
+    autoTriggeredRef.current = false;
   }, [me]);
-
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = window.setTimeout(() => setFeedback(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [feedback]);
 
   const lastLog = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
   const activeCheckIn = isActiveOpenCheckIn(lastLog) ? lastLog : null;
@@ -87,72 +95,129 @@ export function AbsenView({
     }
   }, [hasActiveCheckIn]);
 
-  const handleAbsenClick = () => {
-    if (!navigator.geolocation) {
-      setFeedback({
-        text: 'Browser tidak mendukung lokasi. Absen tidak dapat dilakukan.',
-        isWarning: true,
-      });
+  const isMobile = isMobileDevice();
+
+  const submitDirect = useCallback(
+    (targetKind: AttendanceKind, targetShift: ShiftKey) => {
+      setIsSaving(true);
+      void onSubmitAttendance(targetKind, targetShift)
+        .then((result) => {
+          if (result) {
+            setFeedback(result);
+            if (targetKind === 'Pulang' && result.text.startsWith('✓')) {
+              setKind('Masuk');
+            }
+          }
+        })
+        .finally(() => {
+          setIsSaving(false);
+        });
+    },
+    [onSubmitAttendance]
+  );
+
+  const runAttendanceCheck = useCallback(
+    (targetKind: AttendanceKind, targetShift: ShiftKey) => {
+      if (!isMobile) {
+        submitDirect(targetKind, targetShift);
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        setFeedback({
+          text: 'Browser HP tidak mendukung lokasi GPS. Absen lewat HP wajib mengaktifkan GPS.',
+          isWarning: true,
+        });
+        return;
+      }
+
+      setIsCheckingGps(true);
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setIsCheckingGps(false);
+          const distance = Math.round(
+            calculateDistanceMeters(
+              position.coords.latitude,
+              position.coords.longitude,
+              CLINIC_LOCATION.lat,
+              CLINIC_LOCATION.lng
+            )
+          );
+          const accuracy = Math.round(position.coords.accuracy);
+
+          if (accuracy > CLINIC_LOCATION.maxAccuracyMeters) {
+            setFeedback({
+              text: `Akurasi lokasi kurang baik (±${accuracy} m). Aktifkan lokasi presisi/GPS lalu tekan Absen Sekarang.`,
+              isWarning: true,
+            });
+            return;
+          }
+
+          if (distance > CLINIC_LOCATION.radiusMeters) {
+            setFeedback({
+              text: `Anda berada ±${distance} m dari Klinik Sidogiri. Absen lewat HP hanya bisa dilakukan di area klinik (maks. ${CLINIC_LOCATION.radiusMeters} m).`,
+              isWarning: true,
+            });
+            return;
+          }
+
+          submitDirect(targetKind, targetShift);
+        },
+        (err) => {
+          setIsCheckingGps(false);
+          setFeedback({
+            text:
+              err.code === 1
+                ? 'Izin lokasi ditolak. Absen lewat HP wajib mengaktifkan izin lokasi GPS.'
+                : 'Lokasi GPS tidak dapat dibaca. Pastikan GPS HP aktif lalu tekan Absen Sekarang.',
+            isWarning: true,
+          });
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    },
+    [isMobile, submitDirect]
+  );
+
+  // Auto-submit Masuk / Pulang on fresh login for non-admin staff once Firestore logs are synced
+  useEffect(() => {
+    if (!autoAbsenPending || !logsLoaded || autoTriggeredRef.current) return;
+    autoTriggeredRef.current = true;
+    onAutoAbsenHandled?.();
+
+    const targetKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : 'Masuk';
+    if (targetKind === 'Masuk' && userIsShift && !fixedShift) {
+      const detected = detectAutoShift(me);
+      if (!detected) {
+        setKind('Masuk');
+        setFeedback({
+          text: 'Login berhasil. Shift tidak terdeteksi otomatis untuk jam sekarang — pilih shift lalu tekan Absen Sekarang.',
+          isWarning: true,
+        });
+        return;
+      }
+      setShiftSel(detected);
+      runAttendanceCheck('Masuk', detected);
       return;
     }
 
-    setIsCheckingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setIsCheckingGps(false);
-        const distance = Math.round(
-          calculateDistanceMeters(
-            position.coords.latitude,
-            position.coords.longitude,
-            CLINIC_LOCATION.lat,
-            CLINIC_LOCATION.lng
-          )
-        );
-        const accuracy = Math.round(position.coords.accuracy);
+    setKind(targetKind);
+    runAttendanceCheck(targetKind, fixedShift ?? shiftSel);
+  }, [
+    autoAbsenPending,
+    logsLoaded,
+    hasActiveCheckIn,
+    userIsShift,
+    fixedShift,
+    me,
+    shiftSel,
+    onAutoAbsenHandled,
+    runAttendanceCheck,
+  ]);
 
-        if (accuracy > CLINIC_LOCATION.maxAccuracyMeters) {
-          setFeedback({
-            text: `Akurasi lokasi kurang baik (±${accuracy} m). Aktifkan lokasi presisi/GPS lalu coba lagi.`,
-            isWarning: true,
-          });
-          return;
-        }
-
-        if (distance > CLINIC_LOCATION.radiusMeters) {
-          setFeedback({
-            text: `Anda berada ±${distance} m dari Klinik Sidogiri. Absen hanya bisa dilakukan di area klinik (maks. ${CLINIC_LOCATION.radiusMeters} m).`,
-            isWarning: true,
-          });
-          return;
-        }
-
-        const effectiveKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : kind;
-        setIsSaving(true);
-        void onSubmitAttendance(effectiveKind, fixedShift ?? shiftSel)
-          .then((result) => {
-            if (result) {
-              setFeedback(result);
-              if (effectiveKind === 'Pulang' && result.text.startsWith('✓')) {
-                setKind('Masuk');
-              }
-            }
-          })
-          .finally(() => {
-            setIsSaving(false);
-          });
-      },
-      (err) => {
-        setIsCheckingGps(false);
-        setFeedback({
-          text:
-            err.code === 1
-              ? 'Izin lokasi ditolak. Izinkan akses lokasi pada browser agar bisa absen.'
-              : 'Lokasi tidak dapat dibaca. Pastikan GPS aktif lalu coba lagi.',
-          isWarning: true,
-        });
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
+  const handleAbsenClick = () => {
+    const effectiveKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : kind;
+    runAttendanceCheck(effectiveKind, fixedShift ?? shiftSel);
   };
 
   const recentPersonalLogs = [...myLogs].reverse().slice(0, 6);
@@ -342,7 +407,9 @@ export function AbsenView({
           >
             <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0" />
             <span>
-              Absen hanya bisa dilakukan di area Klinik Sidogiri, Kraton, Pasuruan (GPS harus aktif, radius maks. {CLINIC_LOCATION.radiusMeters} m).
+              {isMobile
+                ? `Absen lewat HP wajib mengaktifkan GPS di area Klinik Sidogiri, Kraton, Pasuruan (radius maks. ${CLINIC_LOCATION.radiusMeters} m).`
+                : 'Akses dari laptop/komputer tetap bisa absen walaupun lokasi GPS tidak diaktifkan.'}
             </span>
           </p>
 
@@ -383,26 +450,44 @@ export function AbsenView({
                 {activeCheckIn.sh ? 'Shift Aktif' : 'Absen Masuk Aktif'}
               </h3>
             </div>
-            <p className="text-sm leading-relaxed" style={{ color: 'var(--ks-ink)' }}>
-              {activeCheckIn.sh ? (
+            {activeCheckIn.ts ? (
+              <div className="space-y-1.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--ks-mut)' }}>Masuk</span>
+                  <span className="font-medium text-right tabular-nums" style={{ color: 'var(--ks-ink)' }}>
+                    {formatFullDateId(new Date(activeCheckIn.ts))} ·{' '}
+                    {formatClock(new Date(activeCheckIn.ts))}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t" style={{ borderColor: 'var(--ks-line)' }}>
+                  <span className="font-semibold" style={{ color: 'var(--ks-accent)' }}>
+                    Total Jam Piket
+                  </span>
+                  <span
+                    className="font-display font-semibold text-xl tabular-nums"
+                    style={{ color: 'var(--ks-accent)' }}
+                  >
+                    {formatDuration(
+                      Math.max(0, Math.floor((now.getTime() - activeCheckIn.ts) / 60000))
+                    )}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm leading-relaxed" style={{ color: 'var(--ks-ink)' }}>
+                Anda tercatat masuk sejak <span className="tabular-nums">{activeCheckIn.w}</span>.
+              </p>
+            )}
+            <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+              Hanya tombol <strong>Pulang</strong> yang aktif sampai Anda absen pulang.
+              {activeCheckIn.sh && (
                 <>
-                  Anda tercatat masuk <strong>shift {activeCheckIn.sh}</strong> sejak{' '}
-                  <span className="tabular-nums">{activeCheckIn.w}</span>. Hanya tombol{' '}
-                  <strong>Pulang</strong> yang aktif sampai Anda absen pulang.
-                </>
-              ) : (
-                <>
-                  Anda tercatat <strong>masuk</strong> sejak{' '}
-                  <span className="tabular-nums">{activeCheckIn.w}</span>. Hanya tombol{' '}
-                  <strong>Pulang</strong> yang aktif sampai Anda absen pulang.
+                  {' '}
+                  Shift {activeCheckIn.sh} ({SHIFTS[activeCheckIn.sh].l} WIB · wajib{' '}
+                  {SHIFTS[activeCheckIn.sh].h} jam).
                 </>
               )}
             </p>
-            {activeCheckIn.sh && (
-              <p className="mt-1.5 text-xs tabular-nums" style={{ color: 'var(--ks-mut)' }}>
-                Jam shift {SHIFTS[activeCheckIn.sh].l} WIB · Wajib {SHIFTS[activeCheckIn.sh].h} jam
-              </p>
-            )}
           </div>
         )}
 

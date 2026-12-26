@@ -306,6 +306,21 @@ export const MONTH_NAMES_ID = [
   'Des',
 ] as const;
 
+export const FULL_MONTH_NAMES_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
+
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
@@ -318,12 +333,42 @@ export function formatDateId(date: Date): string {
   return `${DAY_NAMES_ID[date.getDay()]}, ${date.getDate()} ${MONTH_NAMES_ID[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+export function formatFullDateId(date: Date): string {
+  return `${DAY_NAMES_ID[date.getDay()]}, ${date.getDate()} ${FULL_MONTH_NAMES_ID[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 export function formatLogTime(date: Date): string {
   return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
 export function formatDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)} jam ${minutes % 60} menit`;
+}
+
+export function formatDecimalHours(minutes: number): string {
+  const safe = Math.max(0, minutes);
+  return (safe / 60).toFixed(1);
+}
+
+export function formatHijriDateId(date: Date): string {
+  try {
+    const formatter = new Intl.DateTimeFormat('id-ID-u-ca-islamic', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const parts = formatter.formatToParts(date);
+    const day = parts.find((p) => p.type === 'day')?.value ?? '';
+    const month = parts.find((p) => p.type === 'month')?.value ?? '';
+    const year = parts.find((p) => p.type === 'year')?.value ?? '';
+    const dayName = date.getDay() === 0 ? 'AHAD' : DAY_NAMES_ID[date.getDay()].toUpperCase();
+    if (day && month && year) {
+      return `${dayName}, ${day} ${month} ${year.replace(/\s*H$/i, '')}`;
+    }
+  } catch {
+    // fallback below
+  }
+  return formatFullDateId(date);
 }
 
 export function formatLateMinutes(minutes: number): string {
@@ -475,6 +520,24 @@ export function calculateDistanceMeters(
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const uaData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } })
+    .userAgentData;
+  if (typeof uaData?.mobile === 'boolean') {
+    return uaData.mobile;
+  }
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+    return true;
+  }
+  // iPadOS 13+ may report a desktop Macintosh userAgent with multi-touch support
+  if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) {
+    return true;
+  }
+  return false;
 }
 
 export function loadStoredStaff(): StaffMember[] {

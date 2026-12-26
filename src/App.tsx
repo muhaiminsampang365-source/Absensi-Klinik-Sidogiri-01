@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ClinicHeader } from './components/ClinicHeader';
-import { LoginModal } from './components/LoginModal';
+import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
 import { AbsenView } from './components/AbsenView';
 import { JadwalPoliView } from './components/JadwalPoliView';
 import { StaffView } from './components/StaffView';
@@ -25,7 +25,9 @@ import {
   ShiftKey,
   StaffMember,
   TabKey,
+  formatClock,
   formatDuration,
+  formatFullDateId,
   formatLateMinutes,
   formatLogTime,
   getFixedShift,
@@ -38,7 +40,6 @@ import {
   loadStoredSchedule,
   loadStoredServiceInfo,
   loadStoredStaff,
-  pad2,
   saveStoredLogs,
   saveStoredSchedule,
   saveStoredServiceInfo,
@@ -48,6 +49,7 @@ import {
   addAttendanceLog,
   clearAllAttendanceLogs,
   deleteStaffMember,
+  fetchLatestLogForStaff,
   saveDaySchedule,
   saveServiceInfo,
   saveStaffMember,
@@ -99,13 +101,17 @@ export default function App() {
     try {
       const savedUid = localStorage.getItem(STORAGE_KEYS.session);
       if (!savedUid) return null;
-      return loadStoredStaff().find((s) => s.uid === savedUid) ?? null;
+      const found = loadStoredStaff().find((s) => s.uid === savedUid) ?? null;
+      // Regular staff always start on the green Kios Absensi screen; only Admin/Kabag restore dashboard session
+      return found && isAdmin(found) ? found : null;
     } catch {
       return null;
     }
   });
 
   const [activeTab, setActiveTab] = useState<TabKey>('a');
+  const [logsLoadedForUid, setLogsLoadedForUid] = useState<string | null>(null);
+  const [autoAbsenPending, setAutoAbsenPending] = useState(false);
 
   const checkAndConnectFirestore = useCallback(async () => {
     setIsCheckingDb(true);
@@ -211,6 +217,7 @@ export default function App() {
       (remoteLogs) => {
         setLogs(remoteLogs);
         saveStoredLogs(remoteLogs);
+        setLogsLoadedForUid(me.uid);
         setSyncError(null);
       },
       (friendlyMessage) => {
@@ -228,29 +235,54 @@ export default function App() {
     return logs.filter((l) => l.n === me.n);
   }, [logs, me]);
 
+  const findStaffByLogin = useCallback(
+    (rawUser: string): StaffMember | undefined => {
+      if (!rawUser) return undefined;
+      return staff.find(
+        (s) =>
+          s.uid === rawUser ||
+          s.aliasUid === rawUser ||
+          (LOGIN_ALIAS[rawUser] && s.uid === LOGIN_ALIAS[rawUser])
+      );
+    },
+    [staff]
+  );
+
+  const getCachedLatestLog = useCallback(
+    (member: StaffMember): AttendanceLog | null => {
+      const matched = logs.filter((l) => l.n === member.n);
+      if (matched.length === 0) return null;
+      return [...matched].sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0))[matched.length - 1] ?? null;
+    },
+    [logs]
+  );
+
   const handleLogin = (rawUser: string, password: string): boolean => {
-    const found = staff.find(
-      (s) =>
-        s.uid === rawUser ||
-        s.aliasUid === rawUser ||
-        (LOGIN_ALIAS[rawUser] && s.uid === LOGIN_ALIAS[rawUser])
-    );
-    if (found && password === rawUser) {
-      setMe(found);
-      setActiveTab('a');
-      try {
-        localStorage.setItem(STORAGE_KEYS.session, found.uid);
-      } catch {
-        // ignore storage errors
-      }
-      return true;
+    const found = findStaffByLogin(rawUser);
+    if (!found) return false;
+
+    const requiresPassword = isAdmin(found);
+    if (requiresPassword && password !== rawUser) {
+      return false;
     }
-    return false;
+
+    setMe(found);
+    setActiveTab('a');
+    setLogsLoadedForUid(null);
+    setAutoAbsenPending(!requiresPassword);
+    try {
+      localStorage.setItem(STORAGE_KEYS.session, found.uid);
+    } catch {
+      // ignore storage errors
+    }
+    return true;
   };
 
   const handleLogout = () => {
     setMe(null);
     setActiveTab('a');
+    setLogsLoadedForUid(null);
+    setAutoAbsenPending(false);
     try {
       localStorage.removeItem(STORAGE_KEYS.session);
     } catch {
@@ -360,6 +392,7 @@ export default function App() {
 
     const current = new Date();
     const formattedTime = formatLogTime(current);
+    const fullTimeLabel = `${formatFullDateId(current)} pukul ${formatClock(current)} WIB`;
     const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
     const hasOpenCheckIn = isActiveOpenCheckIn(lastMine, current.getTime());
 
@@ -384,6 +417,14 @@ export default function App() {
           warn = true;
           feedbackSuffix = ` Telat ${lateLabel} (tidak mengurangi bisyarah).`;
         }
+      } else if (hasOpenCheckIn && lastMine?.ts) {
+        const durationMinutes = Math.max(
+          0,
+          Math.floor((current.getTime() - lastMine.ts) / 60000)
+        );
+        const checkInLabel = `${formatFullDateId(new Date(lastMine.ts))} ${formatClock(new Date(lastMine.ts))}`;
+        status = `Durasi ${formatDuration(durationMinutes)} · Tercatat`;
+        feedbackSuffix = ` Masuk: ${checkInLabel}. Total jam piket: ${formatDuration(durationMinutes)}.`;
       } else {
         status = 'Tercatat';
       }
@@ -397,14 +438,14 @@ export default function App() {
             n: me.n,
             r: me.r,
             k: kind,
-            m: 'User & Sandi',
+            m: isAdmin(me) ? 'Username & Sandi' : 'ID Personalia',
             st: status,
           },
           me
         );
         setSyncError(null);
         return {
-          text: `✓ ${me.n} — absen ${kind.toLowerCase()} berhasil pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}.${feedbackSuffix}`,
+          text: `✓ ${me.n} — Absen ${kind} berhasil. ${fullTimeLabel}.${feedbackSuffix}`,
           isWarning: warn,
         };
       } catch (err) {
@@ -453,7 +494,7 @@ export default function App() {
             n: me.n,
             r: me.r,
             k: 'Masuk',
-            m: 'User & Sandi',
+            m: isAdmin(me) ? 'Username & Sandi' : 'ID Personalia',
             st: statusText,
             sh: activeShift,
           },
@@ -462,7 +503,7 @@ export default function App() {
         setSyncError(null);
         return {
           text:
-            `✓ ${me.n} — masuk shift ${activeShift} (${SHIFTS[activeShift].l}) pukul ${pad2(current.getHours())}:${pad2(current.getMinutes())}. Wajib ${SHIFTS[activeShift].h} jam.` +
+            `✓ ${me.n} — Absen Masuk shift ${activeShift} (${SHIFTS[activeShift].l}) berhasil. ${fullTimeLabel}. Wajib ${SHIFTS[activeShift].h} jam.` +
             (lateMinutes > 0
               ? eligible
                 ? ` Telat ${lateLabel} (masuk hitungan potong bisyarah).`
@@ -485,7 +526,8 @@ export default function App() {
       };
     }
 
-    const durationMinutes = Math.floor((current.getTime() - lastMine.ts) / 60000);
+    const durationMinutes = Math.max(0, Math.floor((current.getTime() - lastMine.ts) / 60000));
+    const checkInLabel = `${formatFullDateId(new Date(lastMine.ts))} ${formatClock(new Date(lastMine.ts))}`;
     const requiredMinutes = SHIFTS[lastMine.sh].h * 60;
     const deficitMinutes = Math.max(0, requiredMinutes - durationMinutes);
     const eligible = isDeductionShift(lastMine.sh);
@@ -505,7 +547,7 @@ export default function App() {
           n: me.n,
           r: me.r,
           k: 'Pulang',
-          m: 'User & Sandi',
+          m: isAdmin(me) ? 'Username & Sandi' : 'ID Personalia',
           st: statusText,
           sh: lastMine.sh,
         },
@@ -514,7 +556,7 @@ export default function App() {
       setSyncError(null);
       return {
         text:
-          `✓ ${me.n} — pulang. Durasi kerja ${formatDuration(durationMinutes)} dari wajib ${SHIFTS[lastMine.sh].h} jam.` +
+          `✓ ${me.n} — Absen Pulang berhasil. ${fullTimeLabel}. Masuk: ${checkInLabel}. Total jam piket: ${formatDuration(durationMinutes)} (wajib ${SHIFTS[lastMine.sh].h} jam).` +
           (deficitMinutes > 0
             ? eligible
               ? ` Kurang ${formatDuration(deficitMinutes)} (masuk hitungan potong bisyarah).`
@@ -530,84 +572,390 @@ export default function App() {
     }
   };
 
-  return (
-    <div
-      className="min-h-screen flex flex-col"
-      style={{ backgroundColor: 'var(--ks-bg)', color: 'var(--ks-ink)' }}
-    >
-      <ClinicHeader
-        now={now}
-        isDark={isDark}
-        onToggleTheme={() => setIsDark((prev) => !prev)}
-      />
+  const handleStaffKioskSubmit = async (
+    staffMember: StaffMember,
+    kind: AttendanceKind,
+    selectedShift: ShiftKey,
+    latestLog: AttendanceLog | null
+  ): Promise<KioskAttendanceResult> => {
+    const current = new Date();
+    const formattedTime = formatLogTime(current);
+    const fullDateLabel = formatFullDateId(current);
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 -mt-9 pb-12">
-        {userIsAdmin && (
-          <nav
-            aria-label="Menu utama"
-            className="flex gap-1.5 p-1.5 rounded-2xl border shadow-lg mb-4 overflow-x-auto"
-            style={{
-              backgroundColor: 'var(--ks-card)',
-              borderColor: 'var(--ks-line)',
-              boxShadow: '0 6px 20px rgba(25, 10, 50, 0.12)',
-            }}
-          >
-            {TABS.map((tab) => {
-              const active = activeTab === tab.key;
-              return (
+    if (!dbReady) {
+      return {
+        ok: false,
+        kind,
+        staff: staffMember,
+        checkInTs: current.getTime(),
+        durationMinutes: 0,
+        statusText: '',
+        message: syncError ?? 'Database Firestore belum siap. Coba beberapa saat lagi.',
+        isWarning: true,
+      };
+    }
+
+    const hasOpenCheckIn = isActiveOpenCheckIn(latestLog, current.getTime());
+
+    if (!isShiftStaff(staffMember)) {
+      if (kind === 'Masuk' && hasOpenCheckIn && latestLog) {
+        return {
+          ok: false,
+          kind,
+          staff: staffMember,
+          checkInTs: latestLog.ts ?? current.getTime(),
+          durationMinutes: 0,
+          statusText: '',
+          message: `Anda sudah tercatat masuk sejak ${latestLog.w}.`,
+          isWarning: true,
+        };
+      }
+
+      let statusText = 'Tepat waktu';
+      let isWarning = false;
+      let durationMinutes = 0;
+      let message = `${fullDateLabel} · Absen Masuk berhasil`;
+      let checkInTs = current.getTime();
+      let checkOutTs: number | undefined;
+
+      if (kind === 'Masuk') {
+        const nowMin = current.getHours() * 60 + current.getMinutes();
+        const lateMinutes = Math.max(0, nowMin - 480);
+        if (lateMinutes > 0) {
+          const lateLabel = formatLateMinutes(lateMinutes);
+          statusText = `Telat ${lateLabel} (tidak mengurangi)`;
+          isWarning = true;
+          message = `${fullDateLabel} · Telat ${lateLabel} (tidak mengurangi bisyarah)`;
+        }
+      } else {
+        checkOutTs = current.getTime();
+        if (hasOpenCheckIn && latestLog?.ts) {
+          checkInTs = latestLog.ts;
+          durationMinutes = Math.max(
+            0,
+            Math.floor((current.getTime() - latestLog.ts) / 60000)
+          );
+          statusText = `Durasi ${formatDuration(durationMinutes)} · Tercatat`;
+          message = `${fullDateLabel} · Absen Pulang berhasil`;
+        } else {
+          statusText = 'Tercatat';
+          message = `${fullDateLabel} · Absen Pulang tercatat`;
+        }
+      }
+
+      const logEntry: AttendanceLog = {
+        uid: staffMember.uid,
+        ts: current.getTime(),
+        w: formattedTime,
+        n: staffMember.n,
+        r: staffMember.r,
+        k: kind,
+        m: 'ID Personalia',
+        st: statusText,
+      };
+
+      try {
+        await addAttendanceLog(logEntry, staffMember);
+        setSyncError(null);
+        setLogs((prev) => {
+          const next = [...prev, logEntry];
+          saveStoredLogs(next);
+          return next;
+        });
+        return {
+          ok: true,
+          kind,
+          staff: staffMember,
+          checkInTs,
+          checkOutTs,
+          durationMinutes,
+          statusText,
+          message,
+          isWarning,
+        };
+      } catch (err) {
+        const errMsg =
+          err instanceof Error ? err.message : 'Gagal menyimpan absensi ke Firebase.';
+        setSyncError(errMsg);
+        return {
+          ok: false,
+          kind,
+          staff: staffMember,
+          checkInTs,
+          durationMinutes: 0,
+          statusText: '',
+          message: errMsg,
+          isWarning: true,
+        };
+      }
+    }
+
+    const activeShift: ShiftKey = getFixedShift(staffMember) ?? selectedShift;
+
+    if (kind === 'Masuk') {
+      if (hasOpenCheckIn && latestLog) {
+        return {
+          ok: false,
+          kind,
+          staff: staffMember,
+          checkInTs: latestLog.ts ?? current.getTime(),
+          durationMinutes: 0,
+          shift: latestLog.sh,
+          statusText: '',
+          message: `Anda masih tercatat masuk shift ${latestLog.sh ?? activeShift} sejak ${latestLog.w}.`,
+          isWarning: true,
+        };
+      }
+
+      const delta = getShiftDeltaMinutes(current, activeShift);
+      if (delta < -120 || delta > 240) {
+        return {
+          ok: false,
+          kind,
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          shift: activeShift,
+          statusText: '',
+          message: `Waktu tidak sesuai shift ${activeShift} (${SHIFTS[activeShift].l}).`,
+          isWarning: true,
+        };
+      }
+
+      const lateMinutes = delta > 0 ? delta : 0;
+      const eligible = isDeductionShift(activeShift);
+      const lateLabel = formatLateMinutes(lateMinutes);
+      const statusText =
+        lateMinutes > 0
+          ? eligible
+            ? `Shift ${activeShift} · Telat ${lateLabel} (potong bisyarah)`
+            : `Shift ${activeShift} · Telat ${lateLabel} (tidak mengurangi)`
+          : `Shift ${activeShift} · Tepat waktu`;
+
+      const message =
+        lateMinutes > 0
+          ? `${fullDateLabel} · Telat ${lateLabel} (potong bisyarah)`
+          : `${fullDateLabel} · Shift ${activeShift} tepat waktu`;
+
+      const logEntry: AttendanceLog = {
+        uid: staffMember.uid,
+        ts: current.getTime(),
+        w: formattedTime,
+        n: staffMember.n,
+        r: staffMember.r,
+        k: 'Masuk',
+        m: 'ID Personalia',
+        st: statusText,
+        sh: activeShift,
+      };
+
+      try {
+        await addAttendanceLog(logEntry, staffMember);
+        setSyncError(null);
+        setLogs((prev) => {
+          const next = [...prev, logEntry];
+          saveStoredLogs(next);
+          return next;
+        });
+        return {
+          ok: true,
+          kind: 'Masuk',
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          shift: activeShift,
+          statusText,
+          message,
+          isWarning: lateMinutes > 0,
+        };
+      } catch (err) {
+        const errMsg =
+          err instanceof Error ? err.message : 'Gagal menyimpan absensi ke Firebase.';
+        setSyncError(errMsg);
+        return {
+          ok: false,
+          kind: 'Masuk',
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          shift: activeShift,
+          statusText: '',
+          message: errMsg,
+          isWarning: true,
+        };
+      }
+    }
+
+    if (!hasOpenCheckIn || !latestLog?.sh || !latestLog.ts) {
+      return {
+        ok: false,
+        kind: 'Pulang',
+        staff: staffMember,
+        checkInTs: current.getTime(),
+        durationMinutes: 0,
+        statusText: '',
+        message: 'Belum ada absen masuk shift yang aktif.',
+        isWarning: true,
+      };
+    }
+
+    const durationMinutes = Math.max(0, Math.floor((current.getTime() - latestLog.ts) / 60000));
+    const requiredMinutes = SHIFTS[latestLog.sh].h * 60;
+    const deficitMinutes = Math.max(0, requiredMinutes - durationMinutes);
+    const eligible = isDeductionShift(latestLog.sh);
+    const statusText =
+      deficitMinutes > 0
+        ? eligible
+          ? `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (potong bisyarah)`
+          : `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (tidak mengurangi)`
+        : `Durasi ${formatDuration(durationMinutes)} · Terpenuhi`;
+
+    const message =
+      deficitMinutes > 0
+        ? `${fullDateLabel} · Kurang ${formatDuration(deficitMinutes)} (potong bisyarah)`
+        : `${fullDateLabel} · Jam kerja ${SHIFTS[latestLog.sh].h} jam terpenuhi`;
+
+    const logEntry: AttendanceLog = {
+      uid: staffMember.uid,
+      ts: current.getTime(),
+      w: formattedTime,
+      n: staffMember.n,
+      r: staffMember.r,
+      k: 'Pulang',
+      m: 'ID Personalia',
+      st: statusText,
+      sh: latestLog.sh,
+    };
+
+    try {
+      await addAttendanceLog(logEntry, staffMember);
+      setSyncError(null);
+      setLogs((prev) => {
+        const next = [...prev, logEntry];
+        saveStoredLogs(next);
+        return next;
+      });
+      return {
+        ok: true,
+        kind: 'Pulang',
+        staff: staffMember,
+        checkInTs: latestLog.ts,
+        checkOutTs: current.getTime(),
+        durationMinutes,
+        shift: latestLog.sh,
+        statusText,
+        message,
+        isWarning: deficitMinutes > 0,
+      };
+    } catch (err) {
+      const errMsg =
+        err instanceof Error ? err.message : 'Gagal menyimpan absensi ke Firebase.';
+      setSyncError(errMsg);
+      return {
+        ok: false,
+        kind: 'Pulang',
+        staff: staffMember,
+        checkInTs: latestLog.ts,
+        checkOutTs: current.getTime(),
+        durationMinutes,
+        shift: latestLog.sh,
+        statusText: '',
+        message: errMsg,
+        isWarning: true,
+      };
+    }
+  };
+
+  return !me ? (
+        <LoginModal
+          now={now}
+          dbReady={dbReady}
+          onAdminLogin={handleLogin}
+          onStaffKioskSubmit={handleStaffKioskSubmit}
+          findStaffByLogin={findStaffByLogin}
+          getCachedLatestLog={getCachedLatestLog}
+          fetchLatestLog={fetchLatestLogForStaff}
+        />
+      ) : (
+        <div
+          className="min-h-screen flex flex-col"
+          style={{ backgroundColor: 'var(--ks-bg)', color: 'var(--ks-ink)' }}
+        >
+          <ClinicHeader
+            now={now}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+          />
+
+          <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 -mt-9 pb-12">
+            {userIsAdmin && (
+              <nav
+                aria-label="Menu utama"
+                className="flex gap-1.5 p-1.5 rounded-2xl border shadow-lg mb-4 overflow-x-auto"
+                style={{
+                  backgroundColor: 'var(--ks-card)',
+                  borderColor: 'var(--ks-line)',
+                  boxShadow: '0 6px 20px rgba(7, 46, 28, 0.14)',
+                }}
+              >
+                {TABS.map((tab) => {
+                  const active = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setActiveTab(tab.key)}
+                      className="flex-1 min-w-[88px] min-h-[44px] px-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
+                      style={{
+                        backgroundColor: active ? 'var(--ks-accent)' : 'transparent',
+                        color: active ? '#ffffff' : 'var(--ks-mut)',
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
+            {syncError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 text-sm leading-relaxed"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--ks-warn) 14%, var(--ks-card))',
+                  borderColor: 'var(--ks-warn)',
+                  color: 'var(--ks-warn)',
+                }}
+              >
+                <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                  <span>{syncError}</span>
+                </div>
                 <button
-                  key={tab.key}
                   type="button"
-                  onClick={() => setActiveTab(tab.key)}
-                  className="flex-1 min-w-[88px] min-h-[44px] px-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
+                  onClick={() => void checkAndConnectFirestore()}
+                  disabled={isCheckingDb}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
                   style={{
-                    backgroundColor: active ? 'var(--ks-accent)' : 'transparent',
-                    color: active ? '#ffffff' : 'var(--ks-mut)',
+                    borderColor: 'var(--ks-warn)',
+                    color: 'var(--ks-warn)',
                   }}
                 >
-                  {tab.label}
+                  <RefreshCw className={`h-3.5 w-3.5 ${isCheckingDb ? 'animate-spin' : ''}`} />
+                  {isCheckingDb ? 'Memeriksa…' : 'Coba Sambungkan Ulang'}
                 </button>
-              );
-            })}
-          </nav>
-        )}
+              </div>
+            )}
 
-        {me && syncError && (
-          <div
-            role="alert"
-            className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 text-sm leading-relaxed"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--ks-warn) 14%, var(--ks-card))',
-              borderColor: 'var(--ks-warn)',
-              color: 'var(--ks-warn)',
-            }}
-          >
-            <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{syncError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void checkAndConnectFirestore()}
-              disabled={isCheckingDb}
-              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-              style={{
-                borderColor: 'var(--ks-warn)',
-                color: 'var(--ks-warn)',
-              }}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isCheckingDb ? 'animate-spin' : ''}`} />
-              {isCheckingDb ? 'Memeriksa…' : 'Coba Sambungkan Ulang'}
-            </button>
-          </div>
-        )}
-
-        {me && (
-          <>
             {(!userIsAdmin || activeTab === 'a') && (
               <AbsenView
                 me={me}
+                now={now}
                 myLogs={myLogs}
+                autoAbsenPending={autoAbsenPending}
+                logsLoaded={logsLoadedForUid === me.uid}
+                onAutoAbsenHandled={() => setAutoAbsenPending(false)}
                 onLogout={handleLogout}
                 onSubmitAttendance={handleSubmitAttendance}
               />
@@ -635,11 +983,7 @@ export default function App() {
             {userIsAdmin && activeTab === 'r' && (
               <RekapView logs={logs} onClearLogs={handleClearLogs} />
             )}
-          </>
-        )}
-      </main>
-
-      {!me && <LoginModal onLogin={handleLogin} />}
-    </div>
+          </main>
+        </div>
   );
 }

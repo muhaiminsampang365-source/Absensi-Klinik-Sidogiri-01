@@ -30,7 +30,7 @@ export function ClinicHeader({ now, isDark, onToggleTheme }: ClinicHeaderProps) 
             >
               Klinik Pratama Sidogiri
             </h1>
-            <p className="mt-1.5 text-[0.65rem] sm:text-[0.68rem] font-medium tracking-[0.18em] uppercase text-[#d9c9ff]">
+            <p className="mt-1.5 text-[0.65rem] sm:text-[0.68rem] font-medium tracking-[0.18em] uppercase text-[#a8e2c2]">
               Sistem Absensi Dokter &amp; Tenaga Paramedis
             </p>
           </div>
@@ -51,7 +51,7 @@ export function ClinicHeader({ now, isDark, onToggleTheme }: ClinicHeaderProps) 
             onClick={onToggleTheme}
             aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
             title={isDark ? 'Mode terang' : 'Mode gelap'}
-            className="h-11 w-11 shrink-0 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4a8ff]"
+            className="h-11 w-11 shrink-0 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bdcb0]"
           >
             {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
           </button>
