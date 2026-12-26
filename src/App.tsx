@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ClinicHeader } from './components/ClinicHeader';
 import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
+import { LocationPermissionPrompt } from './components/LocationPermissionPrompt';
 import { AbsenView } from './components/AbsenView';
 import { JadwalPoliView } from './components/JadwalPoliView';
 import { StaffView } from './components/StaffView';
@@ -866,7 +867,10 @@ export default function App() {
     }
   };
 
-  return !me ? (
+  return (
+    <>
+      <LocationPermissionPrompt />
+      {!me ? (
         <LoginModal
           now={now}
           dbReady={dbReady}
@@ -985,5 +989,7 @@ export default function App() {
             )}
           </main>
         </div>
+      )}
+    </>
   );
 }
