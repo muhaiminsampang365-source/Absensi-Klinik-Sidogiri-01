@@ -303,7 +303,7 @@ export function LoginModal({
             <div className="font-bold text-base sm:text-lg tracking-[0.04em] uppercase leading-tight truncate text-white">
               Kios Absensi — Sidogiri
             </div>
-            <div className="text-xs text-[#b5dec8] truncate">
+            <div className="text-xs text-[#ffe4e6] truncate">
               Presensi Staf · Klinik Pratama Sidogiri
             </div>
           </div>
@@ -314,11 +314,11 @@ export function LoginModal({
       <main className="flex-1 w-full max-w-lg mx-auto px-5 sm:px-6 py-8 sm:py-12 flex flex-col items-center justify-center">
         {/* Live Digital Clock */}
         <div className="flex items-center justify-center gap-2.5 sm:gap-3 text-white">
-          <Clock className="h-6 w-6 sm:h-7 sm:w-7 text-[#9ee0bc] shrink-0" />
+          <Clock className="h-6 w-6 sm:h-7 sm:w-7 text-[#fecdd3] shrink-0" />
           <span className="font-bold text-4xl sm:text-[3.25rem] leading-none tracking-[0.03em] tabular-nums">
             {formatClock(now)}
           </span>
-          <span className="text-xs sm:text-sm font-semibold tracking-wider text-[#b5dec8] self-end mb-1.5">
+          <span className="text-xs sm:text-sm font-semibold tracking-wider text-[#ffe4e6] self-end mb-1.5">
             WIB
           </span>
         </div>
@@ -333,19 +333,19 @@ export function LoginModal({
           Klinik Sidogiri
         </h1>
 
-        <p className="mt-3 text-sm sm:text-base text-[#d5f0e1] font-medium text-center">
+        <p className="mt-3 text-sm sm:text-base text-white font-medium text-center">
           Awali dengan Bismillah
         </p>
-        <p className="mt-1 text-sm sm:text-[0.95rem] text-[#b5dec8] font-medium text-center tabular-nums">
+        <p className="mt-1 text-sm sm:text-[0.95rem] text-[#ffe4e6] font-medium text-center tabular-nums">
           {formatHijriDateId(now)}
         </p>
-        <p className="mt-0.5 text-xs text-[#8bc4a6] text-center tabular-nums">
+        <p className="mt-0.5 text-xs text-[#fecdd3] text-center tabular-nums">
           {formatFullDateId(now)}
         </p>
 
-        {/* Primary White Kiosk Input + Emerald Arrow Button */}
+        {/* Primary White Kiosk Input + Red Arrow Button */}
         <form onSubmit={(e) => void handleSubmit(e)} className="w-full mt-7 space-y-3">
-          <div className="flex items-stretch w-full rounded-2xl bg-white shadow-2xl overflow-hidden focus-within:ring-4 focus-within:ring-[#4fd18b]/40 transition-shadow">
+          <div className="flex items-stretch w-full rounded-2xl bg-white shadow-2xl overflow-hidden focus-within:ring-4 focus-within:ring-white/40 transition-shadow">
             <input
               ref={inputRef}
               id="login-user"
@@ -366,13 +366,13 @@ export function LoginModal({
                 if (error) setError('');
               }}
               aria-label="Ketik atau scan ID Personalia"
-              className="flex-1 min-w-0 min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 bg-white text-[#0f1f16] placeholder-[#6b7b72] text-lg sm:text-xl font-bold focus:outline-none disabled:opacity-70"
+              className="flex-1 min-w-0 min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 bg-white text-[#1f0d10] placeholder-[#7c6166] text-lg sm:text-xl font-bold focus:outline-none disabled:opacity-70"
             />
             <button
               type="submit"
               disabled={isBusy}
               aria-label={requiresPassword ? 'Masuk Admin atau Kabag' : 'Kirim Absensi'}
-              className="w-16 sm:w-[72px] shrink-0 bg-[#14834e] hover:bg-[#116f42] active:bg-[#0e5c36] text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-70"
+              className="w-16 sm:w-[72px] shrink-0 bg-[#c81e1e] hover:bg-[#a81818] active:bg-[#8d1313] text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-70"
             >
               <ArrowRight className="h-6 w-6 sm:h-7 sm:w-7" />
             </button>
@@ -380,8 +380,8 @@ export function LoginModal({
 
           {/* Admin & Kabag Password Input (only shown for Admin/Kabag IDs) */}
           {requiresPassword && (
-            <div className="flex items-stretch w-full rounded-2xl bg-white shadow-xl overflow-hidden focus-within:ring-4 focus-within:ring-[#4fd18b]/40 transition-shadow">
-              <div className="pl-4 flex items-center text-[#5a6e62]">
+            <div className="flex items-stretch w-full rounded-2xl bg-white shadow-xl overflow-hidden focus-within:ring-4 focus-within:ring-white/40 transition-shadow">
+              <div className="pl-4 flex items-center text-[#7c6166]">
                 <Lock className="h-5 w-5" />
               </div>
               <input
@@ -395,13 +395,13 @@ export function LoginModal({
                   if (error) setError('');
                 }}
                 aria-label="Sandi Admin atau Kabag"
-                className="flex-1 min-w-0 min-h-[52px] px-3 bg-white text-[#0f1f16] placeholder-[#6b7b72] text-base font-semibold focus:outline-none"
+                className="flex-1 min-w-0 min-h-[52px] px-3 bg-white text-[#1f0d10] placeholder-[#7c6166] text-base font-semibold focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
-                className="w-12 shrink-0 flex items-center justify-center text-[#5a6e62] hover:text-[#0f1f16] cursor-pointer"
+                className="w-12 shrink-0 flex items-center justify-center text-[#7c6166] hover:text-[#1f0d10] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
@@ -428,17 +428,20 @@ export function LoginModal({
                       }}
                       className="min-h-[52px] px-2 py-2 rounded-xl border text-center transition-colors cursor-pointer"
                       style={{
-                        borderColor: active ? '#8bdcb0' : 'rgba(255,255,255,0.22)',
+                        borderColor: active ? '#ffffff' : 'rgba(255,255,255,0.28)',
                         backgroundColor: active
-                          ? '#14834e'
-                          : 'rgba(255,255,255,0.08)',
-                        color: '#ffffff',
+                          ? '#ffffff'
+                          : 'rgba(255,255,255,0.1)',
+                        color: active ? '#991b1b' : '#ffffff',
                       }}
                     >
                       <div className="text-xs font-bold leading-tight">
                         {key.replace('Petugas ', '')}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-white/80 tabular-nums">
+                      <div
+                        className="mt-0.5 text-[11px] tabular-nums"
+                        style={{ color: active ? '#7f1d1d' : 'rgba(255,255,255,0.85)' }}
+                      >
                         {SHIFTS[key].l}
                       </div>
                     </button>
@@ -447,7 +450,7 @@ export function LoginModal({
               </div>
             )}
 
-          <p className="text-center text-xs text-[#b5dec8] leading-relaxed">
+          <p className="text-center text-xs text-[#ffe4e6] leading-relaxed">
             {requiresPassword ? (
               'Akun Admin & Kabag wajib memasukkan username dan sandi.'
             ) : (
@@ -460,26 +463,31 @@ export function LoginModal({
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-2xl px-4 py-3 text-xs sm:text-sm font-medium bg-[#3b151c] border border-[#e44859]/60 text-[#ffd5d9]"
+              className="flex items-start gap-2 rounded-2xl px-4 py-3 text-xs sm:text-sm font-medium bg-white text-[#991b1b] shadow-lg"
             >
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-[#ff8694]" />
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-[#c81e1e]" />
               <span>{error}</span>
             </div>
           )}
         </form>
 
-        {/* Signature Red / Green Summary Card (appears ONLY after clicking arrow / pressing Enter) */}
+        {/* Red & White Summary Card (appears ONLY after clicking arrow / pressing Enter) */}
         {resultCard && (
           <div
-            className="w-full mt-6 rounded-[24px] p-5 sm:p-6 shadow-2xl text-white transition-colors"
+            className="w-full mt-6 rounded-[24px] p-5 sm:p-6 shadow-2xl transition-colors border"
             style={{
-              backgroundColor: isPulangCard ? '#e44859' : '#14834e',
+              backgroundColor: isPulangCard ? '#c81e1e' : '#ffffff',
+              borderColor: isPulangCard ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.9)',
+              color: isPulangCard ? '#ffffff' : '#7f1d1d',
             }}
           >
             <div className="flex items-center gap-3.5">
               <div
-                className="h-12 w-12 shrink-0 rounded-full bg-white flex items-center justify-center shadow-sm"
-                style={{ color: isPulangCard ? '#e44859' : '#14834e' }}
+                className="h-12 w-12 shrink-0 rounded-full flex items-center justify-center shadow-sm"
+                style={{
+                  backgroundColor: isPulangCard ? '#ffffff' : '#b91c1c',
+                  color: isPulangCard ? '#b91c1c' : '#ffffff',
+                }}
               >
                 <User className="h-7 w-7" />
               </div>
@@ -487,7 +495,12 @@ export function LoginModal({
                 <div className="font-bold text-lg sm:text-xl leading-tight tracking-wide uppercase truncate">
                   {resultCard.staff.n}
                 </div>
-                <div className="mt-0.5 text-sm text-white/90 truncate">
+                <div
+                  className="mt-0.5 text-sm truncate"
+                  style={{
+                    color: isPulangCard ? 'rgba(255,255,255,0.9)' : '#6b474b',
+                  }}
+                >
                   {resultCard.staff.r}
                   {resultCard.shift ? ` · ${resultCard.shift}` : ''}
                 </div>
@@ -495,8 +508,20 @@ export function LoginModal({
             </div>
 
             <div className="grid grid-cols-3 gap-2.5 mt-4">
-              <div className="rounded-2xl bg-white/18 px-2 py-3 text-center">
-                <div className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-white/85">
+              <div
+                className="rounded-2xl px-2 py-3 text-center"
+                style={{
+                  backgroundColor: isPulangCard
+                    ? 'rgba(255,255,255,0.18)'
+                    : 'rgba(185,28,28,0.08)',
+                }}
+              >
+                <div
+                  className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase"
+                  style={{
+                    color: isPulangCard ? 'rgba(255,255,255,0.88)' : '#991b1b',
+                  }}
+                >
                   Masuk
                 </div>
                 <div className="mt-1 font-bold text-sm sm:text-base tabular-nums">
@@ -504,8 +529,20 @@ export function LoginModal({
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white/18 px-2 py-3 text-center">
-                <div className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-white/85">
+              <div
+                className="rounded-2xl px-2 py-3 text-center"
+                style={{
+                  backgroundColor: isPulangCard
+                    ? 'rgba(255,255,255,0.18)'
+                    : 'rgba(185,28,28,0.08)',
+                }}
+              >
+                <div
+                  className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase"
+                  style={{
+                    color: isPulangCard ? 'rgba(255,255,255,0.88)' : '#991b1b',
+                  }}
+                >
                   Pulang
                 </div>
                 <div className="mt-1 font-bold text-sm sm:text-base tabular-nums">
@@ -515,8 +552,20 @@ export function LoginModal({
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white/18 px-2 py-3 text-center">
-                <div className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-white/85">
+              <div
+                className="rounded-2xl px-2 py-3 text-center"
+                style={{
+                  backgroundColor: isPulangCard
+                    ? 'rgba(255,255,255,0.18)'
+                    : 'rgba(185,28,28,0.08)',
+                }}
+              >
+                <div
+                  className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase"
+                  style={{
+                    color: isPulangCard ? 'rgba(255,255,255,0.88)' : '#991b1b',
+                  }}
+                >
                   Total Jam
                 </div>
                 <div className="mt-1 font-bold text-sm sm:text-base tabular-nums">
@@ -527,7 +576,12 @@ export function LoginModal({
               </div>
             </div>
 
-            <p className="mt-3 text-[11px] sm:text-xs text-white/90 text-center leading-relaxed">
+            <p
+              className="mt-3 text-[11px] sm:text-xs text-center leading-relaxed"
+              style={{
+                color: isPulangCard ? 'rgba(255,255,255,0.92)' : '#6b474b',
+              }}
+            >
               {resultCard.caption}
               {resultCard.mode === 'Pulang' && (
                 <>
@@ -540,7 +594,7 @@ export function LoginModal({
         )}
 
         {/* Quiet GPS rule note */}
-        <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-[#8bc4a6] text-center leading-relaxed">
+        <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-[#fecdd3] text-center leading-relaxed">
           <MapPin className="h-3.5 w-3.5 shrink-0" />
           <span>
             {isMobile
