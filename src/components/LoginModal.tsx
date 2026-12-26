@@ -6,8 +6,10 @@ import {
   Eye,
   EyeOff,
   Lock,
+  RefreshCw,
   User,
 } from 'lucide-react';
+import { PWAInstallButton, clearCachesAndReload } from './AppUpdateManager';
 import {
   AttendanceKind,
   AttendanceLog,
@@ -249,6 +251,19 @@ export function LoginModal({
               Presensi Staf · Klinik Pratama Sidogiri
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton compact />
+          <button
+            type="button"
+            onClick={() => void clearCachesAndReload()}
+            aria-label="Refresh versi terbaru"
+            title="Refresh versi terbaru"
+            className="h-10 w-10 shrink-0 rounded-xl border border-white/25 bg-white/12 hover:bg-white/22 text-white flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </button>
         </div>
       </header>
 

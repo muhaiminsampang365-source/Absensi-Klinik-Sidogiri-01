@@ -1,5 +1,6 @@
-import { Moon, Sun } from 'lucide-react';
+import { Moon, RefreshCw, Sun } from 'lucide-react';
 import { LOGO_SRC, formatClock, formatDateId } from '../data/clinicData';
+import { PWAInstallButton, clearCachesAndReload } from './AppUpdateManager';
 
 interface ClinicHeaderProps {
   now: Date;
@@ -36,8 +37,8 @@ export function ClinicHeader({ now, isDark, onToggleTheme }: ClinicHeaderProps) 
           </div>
         </div>
 
-        <div className="flex items-center gap-4 ml-auto">
-          <div className="text-right">
+        <div className="flex items-center gap-2.5 sm:gap-3 ml-auto">
+          <div className="text-right mr-1">
             <div className="font-display font-semibold text-2xl sm:text-3xl leading-none tracking-[0.04em] tabular-nums text-white">
               {formatClock(now)}
             </div>
@@ -45,6 +46,18 @@ export function ClinicHeader({ now, isDark, onToggleTheme }: ClinicHeaderProps) 
               {formatDateId(now)}
             </div>
           </div>
+
+          <PWAInstallButton compact />
+
+          <button
+            type="button"
+            onClick={() => void clearCachesAndReload()}
+            aria-label="Refresh versi terbaru"
+            title="Refresh versi terbaru"
+            className="h-11 w-11 shrink-0 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bdcb0]"
+          >
+            <RefreshCw className="h-4.5 w-4.5" />
+          </button>
 
           <button
             type="button"

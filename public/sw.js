@@ -1,0 +1,102 @@
+const CACHE_PREFIX = 'ks-absensi-v';
+const CACHE_NAME = `${CACHE_PREFIX}1`;
+const OFFLINE_SHELL_URLS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/apple-touch-icon.png',
+  '/assets/logo-klinik-sidogiri.jpg',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(OFFLINE_SHELL_URLS).catch(() => {}))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+function shouldBypass(url) {
+  const host = url.hostname;
+  return (
+    host.includes('googleapis.com') ||
+    host.includes('firebaseio.com') ||
+    host.includes('gstatic.com') ||
+    host.includes('google-analytics.com') ||
+    url.pathname.startsWith('/api/')
+  );
+}
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (shouldBypass(url) || url.origin !== self.location.origin) return;
+
+  // Always bypass cache for version check so updates are detected in real time
+  if (url.pathname === '/version.json') {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' }).catch(
+        () =>
+          new Response(JSON.stringify({ version: 'offline' }), {
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+          })
+      )
+    );
+    return;
+  }
+
+  // Network-first for HTML navigations so refreshing always loads the newest deployed app
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' })
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+    );
+    return;
+  }
+
+  // Network-first with cache fallback for JS/CSS/assets so APK WebViews stay up to date
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(() => caches.match(request))
+  );
+});

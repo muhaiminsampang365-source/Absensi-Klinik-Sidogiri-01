@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ClinicHeader } from './components/ClinicHeader';
 import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
+import { AppUpdateManager } from './components/AppUpdateManager';
 import { AbsenView } from './components/AbsenView';
 import { JadwalPoliView } from './components/JadwalPoliView';
 import { StaffView } from './components/StaffView';
@@ -868,6 +869,7 @@ export default function App() {
 
   return (
     <>
+      <AppUpdateManager />
       {!me ? (
         <LoginModal
           now={now}
