@@ -6,18 +6,15 @@ import {
   Eye,
   EyeOff,
   Lock,
-  MapPin,
   User,
 } from 'lucide-react';
 import {
   AttendanceKind,
   AttendanceLog,
-  CLINIC_LOCATION,
   LOGO_SRC,
   SHIFTS,
   ShiftKey,
   StaffMember,
-  calculateDistanceMeters,
   detectAutoShift,
   formatClock,
   formatDecimalHours,
@@ -28,7 +25,6 @@ import {
   getShiftOptionsForUser,
   isActiveOpenCheckIn,
   isAdmin,
-  isMobileDevice,
   isShiftStaff,
 } from '../data/clinicData';
 
@@ -83,7 +79,6 @@ export function LoginModal({
   const [lastResult, setLastResult] = useState<KioskAttendanceResult | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const isMobile = isMobileDevice();
 
   const trimmedUser = userInput.trim();
   const matchedStaff = trimmedUser.length > 0 ? findStaffByLogin(trimmedUser) : undefined;
@@ -142,52 +137,6 @@ export function LoginModal({
       ? effectiveLatestLog
       : null;
 
-  const checkLocationIfMobile = (): Promise<string | null> => {
-    if (!isMobile) return Promise.resolve(null);
-    if (!navigator.geolocation) {
-      return Promise.resolve(
-        'Browser HP tidak mendukung lokasi GPS. Absen lewat HP wajib mengaktifkan GPS.'
-      );
-    }
-    return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const distance = Math.round(
-            calculateDistanceMeters(
-              position.coords.latitude,
-              position.coords.longitude,
-              CLINIC_LOCATION.lat,
-              CLINIC_LOCATION.lng
-            )
-          );
-          const accuracy = Math.round(position.coords.accuracy);
-
-          if (accuracy > CLINIC_LOCATION.maxAccuracyMeters) {
-            resolve(
-              `Akurasi lokasi kurang baik (±${accuracy} m). Aktifkan lokasi presisi/GPS lalu coba lagi.`
-            );
-            return;
-          }
-          if (distance > CLINIC_LOCATION.radiusMeters) {
-            resolve(
-              `Anda berada ±${distance} m dari Klinik Sidogiri. Absen lewat HP wajib di area klinik (maks. ${CLINIC_LOCATION.radiusMeters} m).`
-            );
-            return;
-          }
-          resolve(null);
-        },
-        (err) => {
-          resolve(
-            err.code === 1
-              ? 'Izin lokasi ditolak. Absen lewat HP wajib mengaktifkan izin lokasi GPS.'
-              : 'Lokasi GPS tidak dapat dibaca. Pastikan GPS HP aktif lalu coba lagi.'
-          );
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-      );
-    });
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isBusy) return;
@@ -218,7 +167,7 @@ export function LoginModal({
       return;
     }
 
-    // Regular staff: instant kiosk check-in / check-out by ID Personalia alone
+    // Regular staff: instant kiosk check-in / check-out by ID Personalia alone (no GPS required)
     setError('');
     setIsBusy(true);
     try {
@@ -231,7 +180,6 @@ export function LoginModal({
       const fixed = getFixedShift(found);
       let shiftToUse: ShiftKey = fixed ?? selectedShift;
       if (targetKind === 'Masuk' && isShiftStaff(found) && !fixed && needsShiftPick) {
-        // use staff's selected shift from inline picker
         shiftToUse = selectedShift;
       } else if (targetKind === 'Masuk' && isShiftStaff(found) && !fixed) {
         const auto = detectAutoShift(found);
@@ -243,12 +191,6 @@ export function LoginModal({
           return;
         }
         shiftToUse = auto;
-      }
-
-      const gpsError = await checkLocationIfMobile();
-      if (gpsError) {
-        setError(gpsError);
-        return;
       }
 
       const result = await onStaffKioskSubmit(found, targetKind, shiftToUse, freshLatest);
@@ -593,15 +535,6 @@ export function LoginModal({
           </div>
         )}
 
-        {/* Quiet GPS rule note */}
-        <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-[#fecdd3] text-center leading-relaxed">
-          <MapPin className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            {isMobile
-              ? `Absen lewat HP wajib mengaktifkan GPS di area Klinik Sidogiri (maks. ${CLINIC_LOCATION.radiusMeters} m).`
-              : 'Akses laptop/komputer tetap bisa absen tanpa mengaktifkan GPS.'}
-          </span>
-        </p>
       </main>
     </div>
   );

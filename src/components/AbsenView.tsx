@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Lock, LogOut, MapPin, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Clock, Lock, LogOut, AlertTriangle } from 'lucide-react';
 import {
   AttendanceKind,
   AttendanceLog,
-  CLINIC_LOCATION,
   SHIFTS,
   ShiftKey,
   StaffMember,
-  calculateDistanceMeters,
   detectAutoShift,
   formatClock,
   formatDuration,
@@ -15,7 +13,6 @@ import {
   getFixedShift,
   getShiftOptionsForUser,
   isActiveOpenCheckIn,
-  isMobileDevice,
   isPetugasStaff,
   isShiftStaff,
   isWarningStatus,
@@ -60,7 +57,6 @@ export function AbsenView({
     }
     return 'Pagi';
   });
-  const [isCheckingGps, setIsCheckingGps] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
   const autoTriggeredRef = useRef(false);
@@ -95,9 +91,7 @@ export function AbsenView({
     }
   }, [hasActiveCheckIn]);
 
-  const isMobile = isMobileDevice();
-
-  const submitDirect = useCallback(
+  const runAttendanceCheck = useCallback(
     (targetKind: AttendanceKind, targetShift: ShiftKey) => {
       setIsSaving(true);
       void onSubmitAttendance(targetKind, targetShift)
@@ -114,69 +108,6 @@ export function AbsenView({
         });
     },
     [onSubmitAttendance]
-  );
-
-  const runAttendanceCheck = useCallback(
-    (targetKind: AttendanceKind, targetShift: ShiftKey) => {
-      if (!isMobile) {
-        submitDirect(targetKind, targetShift);
-        return;
-      }
-
-      if (!navigator.geolocation) {
-        setFeedback({
-          text: 'Browser HP tidak mendukung lokasi GPS. Absen lewat HP wajib mengaktifkan GPS.',
-          isWarning: true,
-        });
-        return;
-      }
-
-      setIsCheckingGps(true);
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          setIsCheckingGps(false);
-          const distance = Math.round(
-            calculateDistanceMeters(
-              position.coords.latitude,
-              position.coords.longitude,
-              CLINIC_LOCATION.lat,
-              CLINIC_LOCATION.lng
-            )
-          );
-          const accuracy = Math.round(position.coords.accuracy);
-
-          if (accuracy > CLINIC_LOCATION.maxAccuracyMeters) {
-            setFeedback({
-              text: `Akurasi lokasi kurang baik (±${accuracy} m). Aktifkan lokasi presisi/GPS lalu tekan Absen Sekarang.`,
-              isWarning: true,
-            });
-            return;
-          }
-
-          if (distance > CLINIC_LOCATION.radiusMeters) {
-            setFeedback({
-              text: `Anda berada ±${distance} m dari Klinik Sidogiri. Absen lewat HP hanya bisa dilakukan di area klinik (maks. ${CLINIC_LOCATION.radiusMeters} m).`,
-              isWarning: true,
-            });
-            return;
-          }
-
-          submitDirect(targetKind, targetShift);
-        },
-        (err) => {
-          setIsCheckingGps(false);
-          setFeedback({
-            text:
-              err.code === 1
-                ? 'Izin lokasi ditolak. Absen lewat HP wajib mengaktifkan izin lokasi GPS.'
-                : 'Lokasi GPS tidak dapat dibaca. Pastikan GPS HP aktif lalu tekan Absen Sekarang.',
-            isWarning: true,
-          });
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-      );
-    },
-    [isMobile, submitDirect]
   );
 
   // Auto-submit Masuk / Pulang on fresh login for non-admin staff once Firestore logs are synced
@@ -390,28 +321,12 @@ export function AbsenView({
           <button
             type="button"
             onClick={handleAbsenClick}
-            disabled={isCheckingGps || isSaving}
+            disabled={isSaving}
             className="w-full min-h-[52px] rounded-xl font-semibold text-base text-white transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
             style={{ backgroundColor: 'var(--ks-accent)' }}
           >
-            {isCheckingGps
-              ? 'Memeriksa lokasi…'
-              : isSaving
-                ? 'Menyimpan absensi…'
-                : 'Absen Sekarang'}
+            {isSaving ? 'Menyimpan absensi…' : 'Absen Sekarang'}
           </button>
-
-          <p
-            className="flex items-start justify-center gap-1.5 text-center text-xs leading-relaxed"
-            style={{ color: 'var(--ks-mut)' }}
-          >
-            <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-            <span>
-              {isMobile
-                ? `Absen lewat HP wajib mengaktifkan GPS di area Klinik Sidogiri, Kraton, Pasuruan (radius maks. ${CLINIC_LOCATION.radiusMeters} m).`
-                : 'Akses dari laptop/komputer tetap bisa absen walaupun lokasi GPS tidak diaktifkan.'}
-            </span>
-          </p>
 
           {feedback && (
             <div
