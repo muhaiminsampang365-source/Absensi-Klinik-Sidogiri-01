@@ -51,6 +51,10 @@ function shouldBypass(url) {
   );
 }
 
+function canCacheResponse(response) {
+  return Boolean(response && response.ok && response.status === 200 && response.type === 'basic');
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
@@ -76,13 +80,25 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response && response.ok) {
+          if (canCacheResponse(response)) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
           }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+        .catch(() =>
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match('/index.html'))
+            .then(
+              (fallback) =>
+                fallback ||
+                new Response(
+                  '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline - Absensi Klinik Sidogiri</title></head><body style="font-family:sans-serif;text-align:center;padding:40px;background:#7f1d1d;color:#fff"><h2>Koneksi Terputus</h2><p>Periksa internet lalu muat ulang halaman.</p><button onclick="location.reload()" style="padding:12px 24px;border:0;border-radius:10px;background:#fff;color:#7f1d1d;font-weight:bold;cursor:pointer">Muat Ulang</button></body></html>',
+                  { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+                )
+            )
+        )
     );
     return;
   }
@@ -91,12 +107,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response && response.ok) {
+        if (canCacheResponse(response)) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(() =>
+        caches.match(request).then((cached) => cached || Response.error())
+      )
   );
 });

@@ -4,6 +4,8 @@ import {
   ROLE_OPTIONS,
   ShiftKey,
   StaffMember,
+  formatRupiah,
+  getBisyarahRate,
   getFixedShift,
   isAdmin,
   isPetugasStaff,
@@ -433,6 +435,9 @@ export function StaffView({
               <th className="text-left py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
                 Jabatan
               </th>
+              <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                Bisyarah / Hadir
+              </th>
               <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase" style={{ color: 'var(--ks-mut)' }}>
                 Aksi
               </th>
@@ -441,13 +446,14 @@ export function StaffView({
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={3} className="py-6 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
+                <td colSpan={4} className="py-6 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
                   Tidak ada staf yang cocok dengan pencarian.
                 </td>
               </tr>
             ) : (
               filtered.map((s) => {
                 const schedLabel = getScheduleLabel(s);
+                const rate = getBisyarahRate(s.uid, s.n);
                 const isSelf = s.uid === currentUser.uid;
                 const confirming = confirmDeleteUid === s.uid;
                 return (
@@ -468,6 +474,12 @@ export function StaffView({
                     <td className="py-3 px-2" style={{ color: 'var(--ks-mut)' }}>
                       <span>{s.r}</span>
                       {schedLabel && <span className="text-xs"> · {schedLabel}</span>}
+                    </td>
+                    <td
+                      className="py-3 px-2 text-right whitespace-nowrap tabular-nums text-xs sm:text-sm font-semibold"
+                      style={{ color: rate > 0 ? 'var(--ks-accent)' : 'var(--ks-mut)' }}
+                    >
+                      {rate > 0 ? formatRupiah(rate) : '—'}
                     </td>
                     <td className="py-3 px-2 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">

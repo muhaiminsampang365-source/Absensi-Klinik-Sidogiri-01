@@ -249,7 +249,14 @@ export async function testAndSeedFirestore(): Promise<FirestoreAvailabilityResul
 // ============================================================
 
 function mapDocToLog(id: string, data: Record<string, unknown>): AttendanceLog {
-  const kind: AttendanceKind = data.k === 'Pulang' ? 'Pulang' : 'Masuk';
+  const rawMethod = typeof data.m === 'string' ? data.m : 'ID Personalia';
+  const rawStatus = typeof data.st === 'string' ? data.st : '';
+  const isIzin = data.k === 'Izin' || rawMethod === 'Izin' || /^Izin\b/i.test(rawStatus);
+  const kind: AttendanceKind = isIzin
+    ? 'Izin'
+    : data.k === 'Pulang'
+      ? 'Pulang'
+      : 'Masuk';
   return {
     id,
     uid: typeof data.uid === 'string' ? data.uid : undefined,
@@ -258,9 +265,9 @@ function mapDocToLog(id: string, data: Record<string, unknown>): AttendanceLog {
     n: typeof data.n === 'string' ? data.n : '',
     r: typeof data.r === 'string' ? data.r : '',
     k: kind,
-    m: typeof data.m === 'string' ? data.m : 'ID Personalia',
-    st: typeof data.st === 'string' ? data.st : '',
-    sh: typeof data.sh === 'string' ? (data.sh as ShiftKey) : undefined,
+    m: rawMethod,
+    st: rawStatus,
+    sh: !isIzin && typeof data.sh === 'string' ? (data.sh as ShiftKey) : undefined,
   };
 }
 
@@ -318,18 +325,20 @@ export async function addAttendanceLog(
   activeUser: StaffMember
 ): Promise<string> {
   try {
+    const isIzin = entry.k === 'Izin';
+    // Live Firestore rules allow k in ['Masuk', 'Pulang']; encode Izin with k='Masuk' and m='Izin'
     const payload: Record<string, unknown> = {
       uid: String(entry.uid ?? activeUser.uid).slice(0, 32),
       ts: typeof entry.ts === 'number' ? entry.ts : Date.now(),
       w: String(entry.w).slice(0, 40),
       n: String(entry.n).slice(0, 120),
       r: String(entry.r).slice(0, 80),
-      k: entry.k === 'Pulang' ? 'Pulang' : 'Masuk',
-      m: String(entry.m).slice(0, 80),
+      k: isIzin ? 'Masuk' : entry.k === 'Pulang' ? 'Pulang' : 'Masuk',
+      m: isIzin ? 'Izin' : String(entry.m).slice(0, 80),
       st: String(entry.st).slice(0, 180),
       createdAt: serverTimestamp(),
     };
-    if (entry.sh) {
+    if (!isIzin && entry.sh) {
       payload.sh = String(entry.sh).slice(0, 40);
     }
 

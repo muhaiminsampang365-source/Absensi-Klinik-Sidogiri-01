@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarOff,
   Clock,
   Eye,
   EyeOff,
@@ -70,6 +71,7 @@ export function LoginModal({
   const [userInput, setUserInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [selectedMode, setSelectedMode] = useState<'hadir' | 'izin' | null>(null);
   const [selectedShift, setSelectedShift] = useState<ShiftKey>('Pagi');
   const [needsShiftPick, setNeedsShiftPick] = useState(false);
   const [error, setError] = useState('');
@@ -81,6 +83,19 @@ export function LoginModal({
   const [lastResult, setLastResult] = useState<KioskAttendanceResult | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleChooseMode = (mode: 'hadir' | 'izin') => {
+    if (isBusy) return;
+    setSelectedMode(mode);
+    setError('');
+    setNeedsShiftPick(false);
+    if (mode === 'izin' && passwordInput) {
+      setPasswordInput('');
+    }
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 60);
+  };
 
   const trimmedUser = userInput.trim();
   const matchedStaff = trimmedUser.length > 0 ? findStaffByLogin(trimmedUser) : undefined;
@@ -139,8 +154,7 @@ export function LoginModal({
       ? effectiveLatestLog
       : null;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitKioskAction = async (mode: 'hadir' | 'izin') => {
     if (isBusy) return;
 
     if (!trimmedUser) {
@@ -156,6 +170,10 @@ export function LoginModal({
 
     // Admin & Kabag must enter password to access dashboard
     if (isAdmin(found)) {
+      if (mode === 'izin') {
+        setError('Tombol Izin hanya untuk presensi staf. Akun Admin & Kabag wajib login dengan sandi.');
+        return;
+      }
       if (!passwordInput.trim()) {
         setError('Masukkan sandi untuk Admin / Kabag.');
         return;
@@ -169,13 +187,29 @@ export function LoginModal({
       return;
     }
 
-    // Regular staff: instant kiosk check-in / check-out by ID Personalia alone (no GPS required)
+    // Regular staff: instant kiosk check-in / check-out / izin by ID Personalia alone (no GPS required)
     setError('');
     setIsBusy(true);
     try {
       const freshLatest = dbReady
         ? (await fetchLatestLog(found)) ?? getCachedLatestLog(found)
         : getCachedLatestLog(found);
+
+      if (mode === 'izin') {
+        const result = await onStaffKioskSubmit(found, 'Izin', selectedShift, freshLatest);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        setLastResult(result);
+        setUserInput('');
+        setPasswordInput('');
+        setNeedsShiftPick(false);
+        setRemoteLatestLog(null);
+        setSelectedMode(null);
+        return;
+      }
+
       const isOpen = isActiveOpenCheckIn(freshLatest, Date.now());
       const targetKind: AttendanceKind = isOpen ? 'Pulang' : 'Masuk';
 
@@ -188,7 +222,7 @@ export function LoginModal({
         if (!auto) {
           setNeedsShiftPick(true);
           setError(
-            'Shift tidak terdeteksi otomatis untuk jam sekarang. Pilih shift di bawah lalu tekan panah.'
+            'Shift tidak terdeteksi otomatis untuk jam sekarang. Pilih shift di bawah lalu tekan HADIR.'
           );
           return;
         }
@@ -206,15 +240,22 @@ export function LoginModal({
       setPasswordInput('');
       setNeedsShiftPick(false);
       setRemoteLatestLog(null);
-      window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 60);
+      setSelectedMode(null);
     } finally {
       setIsBusy(false);
     }
   };
 
-  // Only display the summary card AFTER the staff submits their ID Personalia via the arrow button / Enter
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedMode) {
+      setError('Pilih tombol HADIR atau IZIN terlebih dahulu.');
+      return;
+    }
+    await submitKioskAction(selectedMode);
+  };
+
+  // Only display the summary card AFTER the staff submits their ID Personalia via the buttons / Enter
   const resultCard = lastResult
     ? {
         mode: lastResult.kind,
@@ -229,6 +270,7 @@ export function LoginModal({
     : null;
 
   const isPulangCard = resultCard?.mode === 'Pulang';
+  const isIzinCard = resultCard?.mode === 'Izin';
 
   return (
     <div className="ks-kiosk-bg min-h-screen w-full text-white flex flex-col">
@@ -300,43 +342,113 @@ export function LoginModal({
           {formatFullDateId(now)}
         </p>
 
-        {/* Primary White Kiosk Input + Red Arrow Button */}
+        {/* Step 1: Choose HADIR or IZIN first; Step 2: Reveal ID Personalia input */}
         <form onSubmit={(e) => void handleSubmit(e)} className="w-full mt-7 space-y-3">
-          <div className="flex items-stretch w-full rounded-2xl bg-white shadow-2xl overflow-hidden focus-within:ring-4 focus-within:ring-white/40 transition-shadow">
-            <input
-              ref={inputRef}
-              id="login-user"
-              type="text"
-              inputMode="numeric"
-              autoComplete="username"
-              autoFocus
-              disabled={isBusy}
-              placeholder="Ketik / scan ID Personalia"
-              value={userInput}
-              onChange={(e) => {
-                const next = e.target.value;
-                setUserInput(next);
-                const nextStaff = findStaffByLogin(next.trim());
-                if (!(nextStaff && isAdmin(nextStaff)) && passwordInput) {
-                  setPasswordInput('');
-                }
-                if (error) setError('');
-              }}
-              aria-label="Ketik atau scan ID Personalia"
-              className="flex-1 min-w-0 min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 bg-white text-[#1f0d10] placeholder-[#7c6166] text-lg sm:text-xl font-bold focus:outline-none disabled:opacity-70"
-            />
+          <div className="grid grid-cols-2 gap-3">
             <button
-              type="submit"
+              type="button"
               disabled={isBusy}
-              aria-label={requiresPassword ? 'Masuk Admin atau Kabag' : 'Kirim Absensi'}
-              className="w-16 sm:w-[72px] shrink-0 bg-[#c81e1e] hover:bg-[#a81818] active:bg-[#8d1313] text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-70"
+              onClick={() => handleChooseMode('hadir')}
+              aria-pressed={selectedMode === 'hadir'}
+              className={`rounded-2xl px-4 font-bold tracking-wide uppercase flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70 border-2 ${
+                selectedMode === null ? 'min-h-[68px] text-base sm:text-lg shadow-xl' : 'min-h-[48px] text-sm'
+              }`}
+              style={{
+                backgroundColor:
+                  selectedMode === 'hadir' || selectedMode === null
+                    ? '#ffffff'
+                    : 'rgba(255,255,255,0.12)',
+                borderColor:
+                  selectedMode === 'hadir'
+                    ? '#ffffff'
+                    : selectedMode === null
+                      ? '#ffffff'
+                      : 'rgba(255,255,255,0.32)',
+                color:
+                  selectedMode === 'hadir' || selectedMode === null ? '#b91c1c' : '#ffffff',
+              }}
             >
-              <ArrowRight className="h-6 w-6 sm:h-7 sm:w-7" />
+              <ArrowRight className={selectedMode === null ? 'h-5 w-5 shrink-0' : 'h-4 w-4 shrink-0'} />
+              <span>Hadir</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => handleChooseMode('izin')}
+              aria-pressed={selectedMode === 'izin'}
+              className={`rounded-2xl px-4 font-bold tracking-wide uppercase flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70 border-2 ${
+                selectedMode === null ? 'min-h-[68px] text-base sm:text-lg shadow-xl' : 'min-h-[48px] text-sm'
+              }`}
+              style={{
+                backgroundColor:
+                  selectedMode === 'izin' || selectedMode === null
+                    ? '#fef3c7'
+                    : 'rgba(255,255,255,0.12)',
+                borderColor:
+                  selectedMode === 'izin'
+                    ? '#fde68a'
+                    : selectedMode === null
+                      ? '#fde68a'
+                      : 'rgba(255,255,255,0.32)',
+                color:
+                  selectedMode === 'izin' || selectedMode === null ? '#92400e' : '#ffffff',
+              }}
+            >
+              <CalendarOff className={selectedMode === null ? 'h-5 w-5 shrink-0' : 'h-4 w-4 shrink-0'} />
+              <span>Izin</span>
             </button>
           </div>
 
-          {/* Admin & Kabag Password Input (only shown for Admin/Kabag IDs) */}
-          {requiresPassword && (
+          {selectedMode !== null && (
+            <div className="flex items-stretch w-full rounded-2xl bg-white shadow-2xl overflow-hidden focus-within:ring-4 focus-within:ring-white/40 transition-shadow">
+              <input
+                ref={inputRef}
+                id="login-user"
+                type="text"
+                inputMode="numeric"
+                autoComplete="username"
+                disabled={isBusy}
+                placeholder={
+                  selectedMode === 'izin'
+                    ? 'Ketik ID Personalia (Izin)'
+                    : 'Ketik / scan ID Personalia'
+                }
+                value={userInput}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setUserInput(next);
+                  const nextStaff = findStaffByLogin(next.trim());
+                  if (!(nextStaff && isAdmin(nextStaff)) && passwordInput) {
+                    setPasswordInput('');
+                  }
+                  if (error) setError('');
+                }}
+                aria-label="Ketik atau scan ID Personalia"
+                className="flex-1 min-w-0 min-h-[60px] sm:min-h-[64px] px-4 sm:px-5 bg-white text-[#1f0d10] placeholder-[#7c6166] text-lg sm:text-xl font-bold focus:outline-none disabled:opacity-70"
+              />
+              <button
+                type="submit"
+                disabled={isBusy}
+                aria-label={
+                  selectedMode === 'izin'
+                    ? 'Kirim Izin tanpa jam'
+                    : requiresPassword
+                      ? 'Masuk Admin atau Kabag'
+                      : 'Kirim Absen Hadir'
+                }
+                className="w-16 sm:w-[72px] shrink-0 text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-70"
+                style={{
+                  backgroundColor: selectedMode === 'izin' ? '#d97706' : '#c81e1e',
+                }}
+              >
+                <ArrowRight className="h-6 w-6 sm:h-7 sm:w-7" />
+              </button>
+            </div>
+          )}
+
+          {/* Admin & Kabag Password Input (only shown in Hadir mode for Admin/Kabag IDs) */}
+          {selectedMode === 'hadir' && requiresPassword && (
             <div className="flex items-stretch w-full rounded-2xl bg-white shadow-xl overflow-hidden focus-within:ring-4 focus-within:ring-white/40 transition-shadow">
               <div className="pl-4 flex items-center text-[#7c6166]">
                 <Lock className="h-5 w-5" />
@@ -365,8 +477,9 @@ export function LoginModal({
             </div>
           )}
 
-          {/* Optional Shift Picker (only when a shift staff scans outside auto-window) */}
-          {isRegularStaffMatched &&
+          {/* Optional Shift Picker (only in Hadir mode when a shift staff scans outside auto-window) */}
+          {selectedMode === 'hadir' &&
+            isRegularStaffMatched &&
             matchedStaff &&
             !activeCheckIn &&
             needsShiftPick &&
@@ -408,11 +521,19 @@ export function LoginModal({
             )}
 
           <p className="text-center text-xs text-[#ffe4e6] leading-relaxed">
-            {requiresPassword ? (
+            {selectedMode === null ? (
+              <>
+                Pilih <strong className="text-white">Hadir</strong> atau <strong className="text-white">Izin</strong> terlebih dahulu untuk mengetik ID Personalia.
+              </>
+            ) : selectedMode === 'izin' ? (
+              <>
+                Mode <strong className="text-white">Izin</strong> aktif · Masukkan ID Personalia lalu tekan panah (tanpa jam piket).
+              </>
+            ) : requiresPassword ? (
               'Akun Admin & Kabag wajib memasukkan username dan sandi.'
             ) : (
               <>
-                Tekan <strong className="text-white">Enter</strong> setelah scan / ketik ID Personalia
+                Mode <strong className="text-white">Hadir</strong> aktif · Masukkan ID Personalia lalu tekan panah atau <strong className="text-white">Enter</strong>.
               </>
             )}
           </p>
@@ -428,40 +549,67 @@ export function LoginModal({
           )}
         </form>
 
-        {/* Red & White Summary Card (appears ONLY after clicking arrow / pressing Enter) */}
+        {/* Red & White Summary Card (appears ONLY after clicking HADIR / IZIN / Enter) */}
         {resultCard && (
           <div
             className="w-full mt-6 rounded-[24px] p-5 sm:p-6 shadow-2xl transition-colors border"
             style={{
               backgroundColor: isPulangCard ? '#c81e1e' : '#ffffff',
-              borderColor: isPulangCard ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.9)',
-              color: isPulangCard ? '#ffffff' : '#7f1d1d',
+              borderColor: isPulangCard
+                ? 'rgba(255,255,255,0.3)'
+                : isIzinCard
+                  ? '#f59e0b'
+                  : 'rgba(255,255,255,0.9)',
+              color: isPulangCard ? '#ffffff' : isIzinCard ? '#78350f' : '#7f1d1d',
             }}
           >
-            <div className="flex items-center gap-3.5">
-              <div
-                className="h-12 w-12 shrink-0 rounded-full flex items-center justify-center shadow-sm"
-                style={{
-                  backgroundColor: isPulangCard ? '#ffffff' : '#b91c1c',
-                  color: isPulangCard ? '#b91c1c' : '#ffffff',
-                }}
-              >
-                <User className="h-7 w-7" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold text-lg sm:text-xl leading-tight tracking-wide uppercase truncate">
-                  {resultCard.staff.n}
-                </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
                 <div
-                  className="mt-0.5 text-sm truncate"
+                  className="h-12 w-12 shrink-0 rounded-full flex items-center justify-center shadow-sm"
                   style={{
-                    color: isPulangCard ? 'rgba(255,255,255,0.9)' : '#6b474b',
+                    backgroundColor: isPulangCard
+                      ? '#ffffff'
+                      : isIzinCard
+                        ? '#fef3c7'
+                        : '#b91c1c',
+                    color: isPulangCard
+                      ? '#b91c1c'
+                      : isIzinCard
+                        ? '#b45309'
+                        : '#ffffff',
                   }}
                 >
-                  {resultCard.staff.r}
-                  {resultCard.shift ? ` · ${resultCard.shift}` : ''}
+                  {isIzinCard ? (
+                    <CalendarOff className="h-6 w-6" />
+                  ) : (
+                    <User className="h-7 w-7" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-bold text-lg sm:text-xl leading-tight tracking-wide uppercase truncate">
+                    {resultCard.staff.n}
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm truncate"
+                    style={{
+                      color: isPulangCard
+                        ? 'rgba(255,255,255,0.9)'
+                        : isIzinCard
+                          ? '#92400e'
+                          : '#6b474b',
+                    }}
+                  >
+                    {resultCard.staff.r}
+                    {!isIzinCard && resultCard.shift ? ` · ${resultCard.shift}` : ''}
+                  </div>
                 </div>
               </div>
+              {isIzinCard && (
+                <span className="shrink-0 px-3 py-1 rounded-lg bg-[#fef3c7] text-[#92400e] text-xs font-bold uppercase tracking-wider">
+                  Izin
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-2.5 mt-4">
@@ -470,19 +618,25 @@ export function LoginModal({
                 style={{
                   backgroundColor: isPulangCard
                     ? 'rgba(255,255,255,0.18)'
-                    : 'rgba(185,28,28,0.08)',
+                    : isIzinCard
+                      ? 'rgba(217,119,6,0.09)'
+                      : 'rgba(185,28,28,0.08)',
                 }}
               >
                 <div
                   className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase"
                   style={{
-                    color: isPulangCard ? 'rgba(255,255,255,0.88)' : '#991b1b',
+                    color: isPulangCard
+                      ? 'rgba(255,255,255,0.88)'
+                      : isIzinCard
+                        ? '#92400e'
+                        : '#991b1b',
                   }}
                 >
                   Masuk
                 </div>
                 <div className="mt-1 font-bold text-sm sm:text-base tabular-nums">
-                  {formatClock(new Date(resultCard.checkInTs))}
+                  {isIzinCard ? '—' : formatClock(new Date(resultCard.checkInTs))}
                 </div>
               </div>
 
@@ -491,19 +645,25 @@ export function LoginModal({
                 style={{
                   backgroundColor: isPulangCard
                     ? 'rgba(255,255,255,0.18)'
-                    : 'rgba(185,28,28,0.08)',
+                    : isIzinCard
+                      ? 'rgba(217,119,6,0.09)'
+                      : 'rgba(185,28,28,0.08)',
                 }}
               >
                 <div
                   className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase"
                   style={{
-                    color: isPulangCard ? 'rgba(255,255,255,0.88)' : '#991b1b',
+                    color: isPulangCard
+                      ? 'rgba(255,255,255,0.88)'
+                      : isIzinCard
+                        ? '#92400e'
+                        : '#991b1b',
                   }}
                 >
                   Pulang
                 </div>
                 <div className="mt-1 font-bold text-sm sm:text-base tabular-nums">
-                  {resultCard.checkOutTs
+                  {!isIzinCard && resultCard.checkOutTs
                     ? formatClock(new Date(resultCard.checkOutTs))
                     : '—'}
                 </div>
@@ -514,13 +674,19 @@ export function LoginModal({
                 style={{
                   backgroundColor: isPulangCard
                     ? 'rgba(255,255,255,0.18)'
-                    : 'rgba(185,28,28,0.08)',
+                    : isIzinCard
+                      ? 'rgba(217,119,6,0.09)'
+                      : 'rgba(185,28,28,0.08)',
                 }}
               >
                 <div
                   className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase"
                   style={{
-                    color: isPulangCard ? 'rgba(255,255,255,0.88)' : '#991b1b',
+                    color: isPulangCard
+                      ? 'rgba(255,255,255,0.88)'
+                      : isIzinCard
+                        ? '#92400e'
+                        : '#991b1b',
                   }}
                 >
                   Total Jam
@@ -536,7 +702,11 @@ export function LoginModal({
             <p
               className="mt-3 text-[11px] sm:text-xs text-center leading-relaxed"
               style={{
-                color: isPulangCard ? 'rgba(255,255,255,0.92)' : '#6b474b',
+                color: isPulangCard
+                  ? 'rgba(255,255,255,0.92)'
+                  : isIzinCard
+                    ? '#92400e'
+                    : '#6b474b',
               }}
             >
               {resultCard.caption}

@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 
 export type TabKey = 'a' | 'j' | 's' | 'r';
-export type AttendanceKind = 'Masuk' | 'Pulang';
+export type AttendanceKind = 'Masuk' | 'Pulang' | 'Izin';
 export type ShiftGroup = 'nurse' | 'petugas';
 
 export type ShiftKey =
@@ -208,6 +208,236 @@ export const INITIAL_STAFF: StaffMember[] = RAW_USERS.map(([n, r, uid], i) => {
   };
 });
 
+// Official Klinik Pratama Sidogiri bisyarah / gaji per kehadiran (Rp)
+export const BISYARAH_BY_UID: Record<string, number> = {
+  '14430328': 400000, // dr. Asmahani T Sp.DVE
+  '14410995': 200000, // dr. Prasetyo
+  '14401069': 200000, // drg. Suliono
+  '14441269': 200000, // drg. Prasetyo Agung M
+  '14371261': 200000, // dr. Taufik
+  '14380205': 200000, // dr. HR. Gatot Trisila
+  '14391614': 130000, // Romly Amd.Kep
+  '14430300': 130000, // Ahyan Fadly Amd.Kep
+  '14422544': 150000, // H. Walid Amd.Kep
+  '14400045': 150000, // Darmawan S.Kep.,Ns
+  '14401567': 150000, // H. Wagino Ali M
+  '14380788': 150000, // M. Hatta Hamid S.Kep.,Ns
+  '14410739': 110000, // M. Khoirul Amd.Kep
+  '14432312': 110000, // Didin Mujahidin Amd.Kep
+  '14400878': 110000, // Setiawan S.D Amd.Kep
+  '14410637': 110000, // Tutut Amalia Amd.Kep
+  '14401484': 110000, // Erina Purnama S Amd.Kep
+  '14390499': 110000, // Elis Wahda S Amd.Kep
+  '14422304': 150000, // H. Mahrus Amd.K.G
+  '14421342': 80000,  // Dianusvita Amd.A.K
+  '14480026': 60000,  // Bpk. Sulhan / Solihan
+  '14480025': 60000,  // Misnawar
+  '14480012': 60000,  // M. Rohmatullah / Rahmatulloh
+  '14480013': 60000,  // M. Samsul Arifin
+  '14480015': 60000,  // M. Masykur
+  '14480011': 60000,  // Misbahul Munir
+  '14480014': 60000,  // Imam Muttaqin / Imamul Muttaqin
+  '14421343': 100000, // Apt Yusril Dwi R.S. Farm
+};
+
+function normalizePersonName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+export const BISYARAH_BY_NAME: Record<string, number> = {
+  [normalizePersonName('dr. Asmahani T Sp.DVE')]: 400000,
+  [normalizePersonName('dr. Prasetyo')]: 200000,
+  [normalizePersonName('drg. Suliono')]: 200000,
+  [normalizePersonName('drg. Prasetyo Agung M')]: 200000,
+  [normalizePersonName('dr. Taufik')]: 200000,
+  [normalizePersonName('dr. HR. Gatot Trisila')]: 200000,
+  [normalizePersonName('dr. Gatot')]: 200000,
+  [normalizePersonName('Romly Amd.Kep')]: 130000,
+  [normalizePersonName('Ahyan Fadly Amd.Kep')]: 130000,
+  [normalizePersonName('H. Walid Amd.Kep')]: 150000,
+  [normalizePersonName('Darmawan S.Kep.,Ns')]: 150000,
+  [normalizePersonName('H. Wagino Ali M')]: 150000,
+  [normalizePersonName('M. Hatta Hamid S.Kep.,Ns')]: 150000,
+  [normalizePersonName('M. Khoirul Amd.Kep')]: 110000,
+  [normalizePersonName('A. Kholilurrahman S.Kep.,Ns')]: 110000,
+  [normalizePersonName('Didin Mujahidin Amd.Kep')]: 110000,
+  [normalizePersonName('Setiawan S.D Amd.Kep')]: 110000,
+  [normalizePersonName('dr. Ery Ardiana')]: 150000,
+  [normalizePersonName('Indah Wijayanti Amd.Keb')]: 60000,
+  [normalizePersonName('Tutut Amalia Amd.Kep')]: 110000,
+  [normalizePersonName('Erina Purnama S Amd.Kep')]: 110000,
+  [normalizePersonName('Elis Wahda S Amd.Kep')]: 110000,
+  [normalizePersonName('Elis Wahda Sarifa Amd.Kep')]: 110000,
+  [normalizePersonName('H. Mahrus Amd.K.G')]: 150000,
+  [normalizePersonName('M. Mahrus Amd.K.G')]: 150000,
+  [normalizePersonName('Dianusvita Amd.A.K')]: 80000,
+  [normalizePersonName('Dianusvita Amd.Kep')]: 80000,
+  [normalizePersonName('Bpk. Sulhan')]: 60000,
+  [normalizePersonName('Solihan')]: 60000,
+  [normalizePersonName('Misnawar')]: 60000,
+  [normalizePersonName('M. ROHMATULLAH')]: 60000,
+  [normalizePersonName('Rahmatulloh')]: 60000,
+  [normalizePersonName('M. SAMSUL ARIFIN')]: 60000,
+  [normalizePersonName('Samsul Arifin')]: 60000,
+  [normalizePersonName('M. MASYKUR')]: 60000,
+  [normalizePersonName('Masykur')]: 60000,
+  [normalizePersonName('MISBAHUL MUNIR')]: 60000,
+  [normalizePersonName('IMAM MUTTAQIN')]: 60000,
+  [normalizePersonName('Imamul Muttaqin')]: 60000,
+  [normalizePersonName('Apt Yusril Dwi R.S. Farm')]: 100000,
+  [normalizePersonName('Apt Yusril Dwi R.S Fram')]: 100000,
+};
+
+export function getBisyarahRate(uid?: string, name?: string): number {
+  if (uid && BISYARAH_BY_UID[uid] !== undefined) {
+    return BISYARAH_BY_UID[uid];
+  }
+  if (uid && LOGIN_ALIAS[uid] && BISYARAH_BY_UID[LOGIN_ALIAS[uid]] !== undefined) {
+    return BISYARAH_BY_UID[LOGIN_ALIAS[uid]];
+  }
+  if (name) {
+    const key = normalizePersonName(name);
+    if (BISYARAH_BY_NAME[key] !== undefined) {
+      return BISYARAH_BY_NAME[key];
+    }
+  }
+  return 0;
+}
+
+export function formatRupiah(amount: number): string {
+  const safe = Math.round(amount);
+  const abs = Math.abs(safe);
+  const formatted = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return safe < 0 ? `-Rp ${formatted}` : `Rp ${formatted}`;
+}
+
+export function getLogMonthKey(log: AttendanceLog): string | null {
+  if (log.ts && log.ts > 0) {
+    const d = new Date(log.ts);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  }
+  return null;
+}
+
+export function formatMonthKeyId(monthKey: string): string {
+  const [y, m] = monthKey.split('-');
+  const monthIdx = Number(m) - 1;
+  if (!y || Number.isNaN(monthIdx) || monthIdx < 0 || monthIdx > 11) {
+    return monthKey;
+  }
+  return `${FULL_MONTH_NAMES_ID[monthIdx]} ${y}`;
+}
+
+export function calculateLogDeduction(log: AttendanceLog, ratePerHadir: number): number {
+  if (ratePerHadir <= 0 || isIzinLog(log)) return 0;
+  const metrics = parseAttendanceMetrics(log);
+  if (!metrics.potongBisyarah || metrics.deductibleMinutes <= 0) return 0;
+  const shiftHours = log.sh && SHIFTS[log.sh] ? SHIFTS[log.sh].h : 8;
+  const shiftMinutes = shiftHours * 60;
+  const cappedMinutes = Math.min(metrics.deductibleMinutes, shiftMinutes);
+  return Math.round((cappedMinutes / shiftMinutes) * ratePerHadir);
+}
+
+export interface BisyarahStaffSummary {
+  key: string;
+  uid?: string;
+  name: string;
+  role: string;
+  ratePerHadir: number;
+  hadirCount: number;
+  pulangCount: number;
+  izinCount: number;
+  lateMinutes: number;
+  deficitMinutes: number;
+  deductibleMinutes: number;
+  bisyarahKotor: number;
+  potongan: number;
+  bisyarahBersih: number;
+}
+
+export function buildBisyarahSummary(
+  logs: AttendanceLog[],
+  staffList: StaffMember[] = []
+): BisyarahStaffSummary[] {
+  const map = new Map<string, BisyarahStaffSummary>();
+
+  const ensureEntry = (uid: string | undefined, name: string, role: string): BisyarahStaffSummary => {
+    const key = normalizePersonName(name) || uid || 'unknown';
+    const existing = map.get(key);
+    if (existing) {
+      if (!existing.uid && uid) existing.uid = uid;
+      if (existing.ratePerHadir === 0) {
+        existing.ratePerHadir = getBisyarahRate(uid, name);
+      }
+      return existing;
+    }
+    const entry: BisyarahStaffSummary = {
+      key,
+      uid,
+      name,
+      role,
+      ratePerHadir: getBisyarahRate(uid, name),
+      hadirCount: 0,
+      pulangCount: 0,
+      izinCount: 0,
+      lateMinutes: 0,
+      deficitMinutes: 0,
+      deductibleMinutes: 0,
+      bisyarahKotor: 0,
+      potongan: 0,
+      bisyarahBersih: 0,
+    };
+    map.set(key, entry);
+    return entry;
+  };
+
+  // Seed roster entries that have a configured bisyarah rate
+  for (const s of staffList) {
+    const rate = getBisyarahRate(s.uid, s.n);
+    if (rate > 0) {
+      ensureEntry(s.uid, s.n, s.r);
+    }
+  }
+
+  for (const log of logs) {
+    const entry = ensureEntry(log.uid, log.n, log.r);
+    if (isIzinLog(log)) {
+      entry.izinCount += 1;
+      continue;
+    }
+    if (log.k === 'Masuk') {
+      entry.hadirCount += 1;
+    } else if (log.k === 'Pulang') {
+      entry.pulangCount += 1;
+    }
+    const metrics = parseAttendanceMetrics(log);
+    if (metrics.potongBisyarah) {
+      entry.lateMinutes += metrics.lateMinutes;
+      entry.deficitMinutes += metrics.deficitMinutes;
+      entry.deductibleMinutes += metrics.deductibleMinutes;
+      entry.potongan += calculateLogDeduction(log, entry.ratePerHadir);
+    }
+  }
+
+  const rows = Array.from(map.values()).map((row) => {
+    const bisyarahKotor = row.hadirCount * row.ratePerHadir;
+    const potongan = Math.min(row.potongan, bisyarahKotor);
+    const bisyarahBersih = Math.max(0, bisyarahKotor - potongan);
+    return { ...row, bisyarahKotor, potongan, bisyarahBersih };
+  });
+
+  // Sort staff with activity first, then by name
+  rows.sort((a, b) => {
+    const aActive = a.hadirCount + a.izinCount > 0 ? 1 : 0;
+    const bActive = b.hadirCount + b.izinCount > 0 ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+    if (a.bisyarahBersih !== b.bisyarahBersih) return b.bisyarahBersih - a.bisyarahBersih;
+    return a.name.localeCompare(b.name, 'id');
+  });
+
+  return rows;
+}
+
 export const INITIAL_JADWAL_POLI: DaySchedule[] = [
   {
     id: 'senin',
@@ -341,6 +571,15 @@ export function formatLogTime(date: Date): string {
   return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
+export function formatLogDateOnly(date: Date): string {
+  return `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}`;
+}
+
+export function isIzinLog(log: AttendanceLog | null | undefined): boolean {
+  if (!log) return false;
+  return log.k === 'Izin' || log.m === 'Izin' || /^Izin\b/i.test(log.st || '');
+}
+
 export function formatDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)} jam ${minutes % 60} menit`;
 }
@@ -396,7 +635,7 @@ export function isActiveOpenCheckIn(
   lastLog: AttendanceLog | null,
   nowMs: number = Date.now()
 ): boolean {
-  if (!lastLog || lastLog.k !== 'Masuk' || !lastLog.ts) return false;
+  if (!lastLog || isIzinLog(lastLog) || lastLog.k !== 'Masuk' || !lastLog.ts) return false;
   const ageMs = nowMs - lastLog.ts;
   if (ageMs < 0 || ageMs >= SHIFT_OPEN_MAX_AGE_MS) return false;
   if (lastLog.sh) {
@@ -431,6 +670,16 @@ export interface ParsedAttendanceMetrics {
 }
 
 export function parseAttendanceMetrics(log: AttendanceLog): ParsedAttendanceMetrics {
+  if (isIzinLog(log)) {
+    return {
+      lateMinutes: 0,
+      deficitMinutes: 0,
+      totalMinutes: 0,
+      isDeductionEligible: false,
+      potongBisyarah: false,
+      deductibleMinutes: 0,
+    };
+  }
   const text = log.st || '';
   const lateSeg = text.match(/Telat\s+((?:\d+\s*jam(?:\s*\d+\s*menit)?)|(?:\d+\s*menit))/i);
   const deficitSeg = text.match(/Kurang\s+((?:\d+\s*jam(?:\s*\d+\s*menit)?)|(?:\d+\s*menit))/i);
@@ -635,7 +884,7 @@ export function saveStoredServiceInfo(info: ClinicServiceInfo): void {
   }
 }
 
-export function exportLogsToCsv(logs: AttendanceLog[]): void {
+export function exportLogsToCsv(logs: AttendanceLog[], labelSuffix?: string): void {
   const header = [
     'Waktu',
     'Nama',
@@ -643,24 +892,30 @@ export function exportLogsToCsv(logs: AttendanceLog[]): void {
     'Jenis',
     'Shift',
     'Metode',
+    'Bisyarah / Hadir (Rp)',
     'Telat (Menit)',
     'Kurang (Menit)',
     'Potong Bisyarah',
+    'Nominal Potongan (Rp)',
     'Status',
   ];
   const escapeCsv = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
   const rows = logs.map((l) => {
     const m = parseAttendanceMetrics(l);
+    const rate = getBisyarahRate(l.uid, l.n);
+    const potongan = calculateLogDeduction(l, rate);
     return [
       l.w,
       l.n,
       l.r,
       l.k,
       l.sh ?? '-',
-      l.m,
+      isIzinLog(l) ? 'Tanpa jam' : l.m,
+      rate,
       m.lateMinutes,
       m.deficitMinutes,
       m.potongBisyarah ? 'Ya' : 'Tidak',
+      potongan,
       l.st,
     ]
       .map(escapeCsv)
@@ -671,16 +926,89 @@ export function exportLogsToCsv(logs: AttendanceLog[]): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const now = new Date();
+  const suffix = labelSuffix ? `-${labelSuffix}` : '';
   a.href = url;
-  a.download = `rekap-absensi-sidogiri-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.csv`;
+  a.download = `rekap-absensi-sidogiri${suffix}-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
-export function exportLogsToExcel(logs: AttendanceLog[]): void {
+export function exportLogsToExcel(
+  logs: AttendanceLog[],
+  staffList: StaffMember[] = [],
+  periodLabel = 'Semua Periode'
+): void {
   const now = new Date();
+
+  const payrollRows = buildBisyarahSummary(logs, staffList);
+  const payrollHeader = [
+    'No',
+    'Nama',
+    'Jabatan',
+    'Bisyarah / Hadir (Rp)',
+    'Hadir',
+    'Izin',
+    'Bisyarah Kotor (Rp)',
+    'Menit Kena Potong',
+    'Potongan Bisyarah (Rp)',
+    'Bisyarah Bersih (Rp)',
+  ];
+  let totalHadir = 0;
+  let totalIzin = 0;
+  let totalKotor = 0;
+  let totalPotongan = 0;
+  let totalBersih = 0;
+  let totalDeductMin = 0;
+
+  const payrollData = payrollRows.map((row, idx) => {
+    totalHadir += row.hadirCount;
+    totalIzin += row.izinCount;
+    totalKotor += row.bisyarahKotor;
+    totalPotongan += row.potongan;
+    totalBersih += row.bisyarahBersih;
+    totalDeductMin += row.deductibleMinutes;
+    return [
+      idx + 1,
+      row.name,
+      row.role,
+      row.ratePerHadir,
+      row.hadirCount,
+      row.izinCount,
+      row.bisyarahKotor,
+      row.deductibleMinutes,
+      row.potongan,
+      row.bisyarahBersih,
+    ];
+  });
+  payrollData.push([
+    '',
+    'TOTAL KESELURUHAN',
+    '',
+    '',
+    totalHadir,
+    totalIzin,
+    totalKotor,
+    totalDeductMin,
+    totalPotongan,
+    totalBersih,
+  ]);
+
+  const payrollSheet = XLSX.utils.aoa_to_sheet([payrollHeader, ...payrollData]);
+  payrollSheet['!cols'] = [
+    { wch: 6 },
+    { wch: 30 },
+    { wch: 22 },
+    { wch: 20 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 20 },
+    { wch: 18 },
+    { wch: 22 },
+    { wch: 22 },
+  ];
+
   const header = [
     'No',
     'Waktu',
@@ -689,6 +1017,7 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
     'Jenis',
     'Shift',
     'Metode',
+    'Bisyarah / Hadir (Rp)',
     'Telat (Menit)',
     'Kurang (Menit)',
     'Potong Bisyarah',
@@ -697,6 +1026,8 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
   ];
   const dataRows = logs.map((l, idx) => {
     const m = parseAttendanceMetrics(l);
+    const rate = getBisyarahRate(l.uid, l.n);
+    const potongan = calculateLogDeduction(l, rate);
     return [
       idx + 1,
       l.w,
@@ -704,11 +1035,12 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
       l.r,
       l.k,
       l.sh ?? '-',
-      l.m,
+      isIzinLog(l) ? 'Tanpa jam' : l.m,
+      rate,
       m.lateMinutes,
       m.deficitMinutes,
       m.potongBisyarah ? 'Ya' : 'Tidak',
-      '',
+      potongan,
       l.st,
     ];
   });
@@ -722,6 +1054,7 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
     { wch: 10 },
     { wch: 16 },
     { wch: 15 },
+    { wch: 20 },
     { wch: 14 },
     { wch: 15 },
     { wch: 16 },
@@ -731,11 +1064,17 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
 
   let masuk = 0;
   let pulang = 0;
+  let izin = 0;
   let potongCount = 0;
   let totalDeductibleMinutes = 0;
   for (const l of logs) {
-    if (l.k === 'Masuk') masuk += 1;
-    if (l.k === 'Pulang') pulang += 1;
+    if (isIzinLog(l)) {
+      izin += 1;
+    } else if (l.k === 'Masuk') {
+      masuk += 1;
+    } else if (l.k === 'Pulang') {
+      pulang += 1;
+    }
     const m = parseAttendanceMetrics(l);
     if (m.potongBisyarah) {
       potongCount += 1;
@@ -746,21 +1085,31 @@ export function exportLogsToExcel(logs: AttendanceLog[]): void {
   const summarySheet = XLSX.utils.aoa_to_sheet([
     ['Keterangan', 'Nilai'],
     ['Klinik', 'Klinik Pratama Sidogiri'],
+    ['Periode Rekap', periodLabel],
     ['Waktu Unduh', `${formatDateId(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`],
-    ['Total Tercatat', logs.length],
-    ['Absen Masuk', masuk],
+    ['Total Log Tercatat', logs.length],
+    ['Absen Masuk (Hadir)', masuk],
     ['Absen Pulang', pulang],
+    ['Izin (Tanpa Jam)', izin],
     ['Kejadian Potong Bisyarah (Semua Shift)', potongCount],
     ['Total Menit Kena Potong (Semua Shift)', totalDeductibleMinutes],
-    ['Keterangan Aturan', 'Potongan berlaku untuk seluruh staf shift wajib 7 jam, 8 jam, dan 10 jam (Malam). Staf non-shift tidak mengurangi.'],
+    ['Total Bisyarah Kotor (Rp)', totalKotor],
+    ['Total Potongan Bisyarah (Rp)', totalPotongan],
+    ['Total Bisyarah Bersih (Rp)', totalBersih],
+    [
+      'Rumus Potongan',
+      'Proporsional per menit keterlambatan/kurang jam terhadap durasi shift (7/8/10 jam). Staf non-shift dan Izin tidak mengurangi bisyarah.',
+    ],
   ]);
-  summarySheet['!cols'] = [{ wch: 40 }, { wch: 64 }];
+  summarySheet['!cols'] = [{ wch: 40 }, { wch: 68 }];
 
   const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, payrollSheet, 'Rekap Bisyarah');
   XLSX.utils.book_append_sheet(workbook, detailSheet, 'Rekap Kehadiran');
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Ringkasan');
 
-  const filename = `rekap-absensi-sidogiri-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.xlsx`;
+  const safePeriod = periodLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const filename = `rekap-bisyarah-sidogiri-${safePeriod}-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.xlsx`;
   const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

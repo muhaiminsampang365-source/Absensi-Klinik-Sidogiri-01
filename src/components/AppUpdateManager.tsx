@@ -48,6 +48,8 @@ export function AppUpdateManager() {
         headers: { 'Cache-Control': 'no-cache' },
       });
       if (!res.ok) return;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('json')) return;
       const data = (await res.json()) as { version?: string };
       if (
         data.version &&

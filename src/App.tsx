@@ -30,12 +30,15 @@ import {
   formatDuration,
   formatFullDateId,
   formatLateMinutes,
+  formatLogDateOnly,
   formatLogTime,
   getFixedShift,
   getShiftDeltaMinutes,
   isActiveOpenCheckIn,
   isAdmin,
   isDeductionShift,
+  isIzinLog,
+  isSameLocalDate,
   isShiftStaff,
   loadStoredLogs,
   loadStoredSchedule,
@@ -128,6 +131,27 @@ export default function App() {
   useEffect(() => {
     void checkAndConnectFirestore();
   }, [checkAndConnectFirestore]);
+
+  // Automatically reconnect to Firestore if the device regains internet or returns to foreground
+  useEffect(() => {
+    if (dbReady) return;
+    const handleReconnect = () => {
+      if (navigator.onLine) {
+        void checkAndConnectFirestore();
+      }
+    };
+    window.addEventListener('online', handleReconnect);
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') {
+        handleReconnect();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => {
+      window.removeEventListener('online', handleReconnect);
+      document.removeEventListener('visibilitychange', handleVisible);
+    };
+  }, [dbReady, checkAndConnectFirestore]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -383,12 +407,17 @@ export default function App() {
     if (!me) return null;
 
     if (!dbReady) {
-      return {
-        text:
-          syncError ??
-          'Database Firestore (default) belum siap. Aktifkan di Firebase Console terlebih dahulu.',
-        isWarning: true,
-      };
+      const retry = await testAndSeedFirestore();
+      setDbReady(retry.available);
+      setSyncError(retry.message);
+      if (!retry.available) {
+        return {
+          text:
+            retry.message ??
+            'Server database sedang tidak terjangkau. Periksa koneksi internet lalu coba lagi.',
+          isWarning: true,
+        };
+      }
     }
 
     const current = new Date();
@@ -396,6 +425,52 @@ export default function App() {
     const fullTimeLabel = `${formatFullDateId(current)} pukul ${formatClock(current)} WIB`;
     const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
     const hasOpenCheckIn = isActiveOpenCheckIn(lastMine, current.getTime());
+
+    if (kind === 'Izin') {
+      if (hasOpenCheckIn && lastMine) {
+        return {
+          text: `Anda masih tercatat masuk sejak ${lastMine.w}. Silakan tekan tombol Pulang terlebih dahulu.`,
+          isWarning: true,
+        };
+      }
+      if (
+        lastMine &&
+        isIzinLog(lastMine) &&
+        lastMine.ts &&
+        isSameLocalDate(new Date(lastMine.ts), current)
+      ) {
+        return {
+          text: `Anda sudah tercatat Izin hari ini (${formatFullDateId(current)}).`,
+          isWarning: true,
+        };
+      }
+
+      try {
+        await addAttendanceLog(
+          {
+            uid: me.uid,
+            ts: current.getTime(),
+            w: formatLogDateOnly(current),
+            n: me.n,
+            r: me.r,
+            k: 'Izin',
+            m: 'Izin',
+            st: 'Izin (tanpa jam)',
+          },
+          me
+        );
+        setSyncError(null);
+        return {
+          text: `✓ ${me.n} — Izin berhasil dicatat (${formatFullDateId(current)}). Tidak ada jam masuk/pulang.`,
+          isWarning: false,
+        };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Gagal menyimpan izin ke Firebase.';
+        setSyncError(message);
+        return { text: message, isWarning: true };
+      }
+    }
 
     if (!isShiftStaff(me)) {
       if (kind === 'Masuk' && hasOpenCheckIn && lastMine) {
@@ -584,19 +659,103 @@ export default function App() {
     const fullDateLabel = formatFullDateId(current);
 
     if (!dbReady) {
-      return {
-        ok: false,
-        kind,
-        staff: staffMember,
-        checkInTs: current.getTime(),
-        durationMinutes: 0,
-        statusText: '',
-        message: syncError ?? 'Database Firestore belum siap. Coba beberapa saat lagi.',
-        isWarning: true,
-      };
+      const retry = await testAndSeedFirestore();
+      setDbReady(retry.available);
+      setSyncError(retry.message);
+      if (!retry.available) {
+        return {
+          ok: false,
+          kind,
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          statusText: '',
+          message:
+            retry.message ??
+            'Server database sedang tidak terjangkau. Periksa koneksi internet lalu coba lagi.',
+          isWarning: true,
+        };
+      }
     }
 
     const hasOpenCheckIn = isActiveOpenCheckIn(latestLog, current.getTime());
+
+    if (kind === 'Izin') {
+      if (hasOpenCheckIn && latestLog) {
+        return {
+          ok: false,
+          kind: 'Izin',
+          staff: staffMember,
+          checkInTs: latestLog.ts ?? current.getTime(),
+          durationMinutes: 0,
+          statusText: '',
+          message: `Anda masih tercatat masuk sejak ${latestLog.w}. Tekan HADIR untuk absen pulang.`,
+          isWarning: true,
+        };
+      }
+      if (
+        latestLog &&
+        isIzinLog(latestLog) &&
+        latestLog.ts &&
+        isSameLocalDate(new Date(latestLog.ts), current)
+      ) {
+        return {
+          ok: false,
+          kind: 'Izin',
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          statusText: '',
+          message: `Anda sudah tercatat Izin hari ini (${fullDateLabel}).`,
+          isWarning: true,
+        };
+      }
+
+      const logEntry: AttendanceLog = {
+        uid: staffMember.uid,
+        ts: current.getTime(),
+        w: formatLogDateOnly(current),
+        n: staffMember.n,
+        r: staffMember.r,
+        k: 'Izin',
+        m: 'Izin',
+        st: 'Izin (tanpa jam)',
+      };
+
+      try {
+        await addAttendanceLog(logEntry, staffMember);
+        setSyncError(null);
+        setLogs((prev) => {
+          const next = [...prev, logEntry];
+          saveStoredLogs(next);
+          return next;
+        });
+        return {
+          ok: true,
+          kind: 'Izin',
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          statusText: 'Izin (tanpa jam)',
+          message: `${fullDateLabel} · Tercatat Izin (tidak ada jam piket)`,
+          isWarning: false,
+        };
+      } catch (err) {
+        const errMsg =
+          err instanceof Error ? err.message : 'Gagal menyimpan izin ke Firebase.';
+        setSyncError(errMsg);
+        return {
+          ok: false,
+          kind: 'Izin',
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          statusText: '',
+          message: errMsg,
+          isWarning: true,
+        };
+      }
+    }
 
     if (!isShiftStaff(staffMember)) {
       if (kind === 'Masuk' && hasOpenCheckIn && latestLog) {
@@ -985,7 +1144,7 @@ export default function App() {
               />
             )}
             {userIsAdmin && activeTab === 'r' && (
-              <RekapView logs={logs} onClearLogs={handleClearLogs} />
+              <RekapView logs={logs} staff={staff} onClearLogs={handleClearLogs} />
             )}
           </main>
         </div>

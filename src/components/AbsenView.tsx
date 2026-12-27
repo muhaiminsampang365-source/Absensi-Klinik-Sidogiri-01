@@ -13,6 +13,7 @@ import {
   getFixedShift,
   getShiftOptionsForUser,
   isActiveOpenCheckIn,
+  isIzinLog,
   isPetugasStaff,
   isShiftStaff,
   isWarningStatus,
@@ -231,9 +232,9 @@ export function AbsenView({
             >
               Jenis absen
             </span>
-            <div className="grid grid-cols-2 gap-2.5">
-              {(['Masuk', 'Pulang'] as const).map((item) => {
-                const locked = item === 'Masuk' && hasActiveCheckIn;
+            <div className="grid grid-cols-3 gap-2.5">
+              {(['Masuk', 'Pulang', 'Izin'] as const).map((item) => {
+                const locked = (item === 'Masuk' || item === 'Izin') && hasActiveCheckIn;
                 const active = hasActiveCheckIn ? item === 'Pulang' : kind === item;
                 return (
                   <button
@@ -325,7 +326,11 @@ export function AbsenView({
             className="w-full min-h-[52px] rounded-xl font-semibold text-base text-white transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
             style={{ backgroundColor: 'var(--ks-accent)' }}
           >
-            {isSaving ? 'Menyimpan absensi…' : 'Absen Sekarang'}
+            {isSaving
+              ? 'Menyimpan absensi…'
+              : !hasActiveCheckIn && kind === 'Izin'
+                ? 'Catat Izin (Tanpa Jam)'
+                : 'Absen Sekarang'}
           </button>
 
           {feedback && (
@@ -426,7 +431,8 @@ export function AbsenView({
           ) : (
             <ul className="divide-y" style={{ borderColor: 'var(--ks-line)' }}>
               {recentPersonalLogs.map((log, idx) => {
-                const warn = isWarningStatus(log.st);
+                const izin = isIzinLog(log);
+                const warn = !izin && isWarningStatus(log.st);
                 return (
                   <li
                     key={log.id ?? `${log.w}-${log.k}-${idx}`}
@@ -435,7 +441,7 @@ export function AbsenView({
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-medium" style={{ color: 'var(--ks-ink)' }}>
-                        {log.k}
+                        {izin ? 'Izin' : log.k}
                         <span style={{ color: 'var(--ks-mut)' }}> · </span>
                         <span
                           className="text-xs font-normal tabular-nums"
@@ -445,12 +451,18 @@ export function AbsenView({
                         </span>
                       </div>
                       <div className="text-xs mt-0.5" style={{ color: 'var(--ks-mut)' }}>
-                        {log.m}
+                        {izin ? 'Tanpa jam piket' : log.m}
                       </div>
                     </div>
                     <span
                       className="text-xs font-semibold text-right shrink-0 max-w-[46%]"
-                      style={{ color: warn ? 'var(--ks-warn)' : 'var(--ks-ok)' }}
+                      style={{
+                        color: izin
+                          ? 'var(--ks-gold)'
+                          : warn
+                            ? 'var(--ks-warn)'
+                            : 'var(--ks-ok)',
+                      }}
                     >
                       {log.st}
                     </span>
