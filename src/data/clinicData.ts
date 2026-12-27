@@ -185,6 +185,8 @@ const RAW_USERS: ReadonlyArray<readonly [string, string, string]> = [
   ['Samsul Arifin', 'Petugas', '14480013'],
   ['Imamul Muttaqin', 'Petugas', '14480014'],
   ['Masykur', 'Petugas', '14480015'],
+  ['dr. Ery Ardiana', 'Dokter Umum', '14410477'],
+  ['Indah Wijayanti Amd.Keb', 'Bidan', '14410478'],
   ['Muhaimin', 'Admin', '14380768'],
   ['M. Hatta Hamid S.Kep., Ns', 'Kabag Klinik Sidogiri', '14380788'],
 ];
@@ -223,8 +225,11 @@ export const BISYARAH_BY_UID: Record<string, number> = {
   '14401567': 150000, // H. Wagino Ali M
   '14380788': 150000, // M. Hatta Hamid S.Kep.,Ns
   '14410739': 110000, // M. Khoirul Amd.Kep
+  '14431696': 110000, // Safiyulloh As'ad S.Kep., Ns
   '14432312': 110000, // Didin Mujahidin Amd.Kep
   '14400878': 110000, // Setiawan S.D Amd.Kep
+  '14410477': 150000, // dr. Ery Ardiana
+  '14410478': 60000,  // Indah Wijayanti Amd.Keb
   '14410637': 110000, // Tutut Amalia Amd.Kep
   '14401484': 110000, // Erina Purnama S Amd.Kep
   '14390499': 110000, // Elis Wahda S Amd.Kep
@@ -259,7 +264,7 @@ export const BISYARAH_BY_NAME: Record<string, number> = {
   [normalizePersonName('H. Wagino Ali M')]: 150000,
   [normalizePersonName('M. Hatta Hamid S.Kep.,Ns')]: 150000,
   [normalizePersonName('M. Khoirul Amd.Kep')]: 110000,
-  [normalizePersonName('A. Kholilurrahman S.Kep.,Ns')]: 110000,
+  [normalizePersonName("Safiyulloh As'ad S.Kep., Ns")]: 110000,
   [normalizePersonName('Didin Mujahidin Amd.Kep')]: 110000,
   [normalizePersonName('Setiawan S.D Amd.Kep')]: 110000,
   [normalizePersonName('dr. Ery Ardiana')]: 150000,
