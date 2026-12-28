@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'ks-absensi-v';
-const CACHE_NAME = `${CACHE_PREFIX}1`;
+const CACHE_NAME = `${CACHE_PREFIX}2`;
 const OFFLINE_SHELL_URLS = [
   '/',
   '/index.html',
@@ -7,7 +7,7 @@ const OFFLINE_SHELL_URLS = [
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
-  '/assets/logo-klinik-sidogiri.jpg',
+  '/assets/aistudio/WhatsApp_Image_2026-11-06_at_21.11.32_2486a405.jpeg',
 ];
 
 self.addEventListener('install', (event) => {

@@ -16,9 +16,11 @@ import {
 } from 'lucide-react';
 import {
   AttendanceLog,
+  AttendancePolicy,
   ClinicServiceInfo,
   DaySchedule,
   FULL_MONTH_NAMES_ID,
+  INITIAL_ATTENDANCE_POLICY,
   StaffMember,
   buildBisyarahSummary,
   formatRupiah,
@@ -35,17 +37,18 @@ import {
   removeQuickPinForUid,
   saveQuickPinForUser,
 } from '../utils/biometric';
-import { TarifKendaraanCard } from './TarifKendaraanCard';
 
 interface PersonalSlipBisyarahViewProps {
   me: StaffMember;
   myLogs: AttendanceLog[];
+  attendancePolicy?: AttendancePolicy;
   onBack: () => void;
 }
 
 export function PersonalSlipBisyarahView({
   me,
   myLogs,
+  attendancePolicy = INITIAL_ATTENDANCE_POLICY,
   onBack,
 }: PersonalSlipBisyarahViewProps) {
   const now = new Date();
@@ -66,7 +69,7 @@ export function PersonalSlipBisyarahView({
       const d = new Date(l.ts);
       return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
     });
-    const rows = buildBisyarahSummary(filtered, [me]);
+    const rows = buildBisyarahSummary(filtered, [me], attendancePolicy);
     return (
       rows.find((r) => r.uid === me.uid || r.name === me.n) ?? {
         key: me.uid,
@@ -85,7 +88,7 @@ export function PersonalSlipBisyarahView({
         bisyarahBersih: 0,
       }
     );
-  }, [myLogs, me, selectedMonth, selectedYear]);
+  }, [myLogs, me, selectedMonth, selectedYear, attendancePolicy]);
 
   return (
     <div className="space-y-4 pb-6">
@@ -326,8 +329,6 @@ export function ReadOnlyJadwalView({
           );
         })}
       </div>
-
-      <TarifKendaraanCard compact />
     </div>
   );
 }

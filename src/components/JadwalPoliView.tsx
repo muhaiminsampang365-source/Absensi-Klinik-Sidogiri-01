@@ -1,7 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { ClinicServiceInfo, DaySchedule, PoliItem } from '../data/clinicData';
-import { TarifKendaraanCard } from './TarifKendaraanCard';
 
 interface JadwalPoliViewProps {
   schedule: DaySchedule[];
@@ -496,8 +495,6 @@ export function JadwalPoliView({
             </>
           )}
         </div>
-
-        <TarifKendaraanCard />
       </div>
     </section>
   );

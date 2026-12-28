@@ -20,8 +20,11 @@ import {
 import {
   AttendanceKind,
   AttendanceLog,
+  AttendancePolicy,
   ClinicServiceInfo,
   DaySchedule,
+  DEFAULT_GPS_EXEMPT_UIDS,
+  INITIAL_ATTENDANCE_POLICY,
   INITIAL_JADWAL_POLI,
   INITIAL_LOCATION_POINTS,
   INITIAL_LOCATION_SETTINGS,
@@ -35,6 +38,7 @@ import {
   StaffLocationMap,
   StaffMember,
   isAdmin,
+  normalizeAttendancePolicy,
   normalizeLocationPoint,
   normalizeLocationSettings,
 } from './data/clinicData';
@@ -62,6 +66,7 @@ export const COLLECTIONS = {
 
 export const SERVICE_INFO_DOC_ID = 'service_info';
 export const LOCATION_SETTINGS_DOC_ID = 'location_settings';
+export const ATTENDANCE_POLICY_DOC_ID = 'attendance_policy';
 export const LOCATION_POINT_PREFIX = 'loc_point_';
 export const LOCATION_ASSIGN_PREFIX = 'loc_assign_';
 
@@ -736,6 +741,7 @@ function sanitizeDocKey(raw: string): string {
 export interface MultiLocationSnapshot {
   points: LocationPoint[];
   staffLocations: StaffLocationMap;
+  attendancePolicy: AttendancePolicy;
 }
 
 export function subscribeMultiLocations(
@@ -749,10 +755,47 @@ export function subscribeMultiLocations(
       const pointMap = new Map<string, LocationPoint>();
       const deletedIds = new Set<string>();
       const staffLocations: StaffLocationMap = {};
+      let attendancePolicy: AttendancePolicy = {
+        autoCheckoutEnabled: INITIAL_ATTENDANCE_POLICY.autoCheckoutEnabled,
+        noCheckoutPenaltyMinutes: INITIAL_ATTENDANCE_POLICY.noCheckoutPenaltyMinutes,
+        exemptUids: [...DEFAULT_GPS_EXEMPT_UIDS],
+      };
 
       for (const docSnap of snap.docs) {
         const docId = docSnap.id;
         const data = docSnap.data() as Record<string, unknown>;
+
+        if (docId === ATTENDANCE_POLICY_DOC_ID) {
+          let parsedObj: Partial<AttendancePolicy> = {};
+          if (typeof data.alamat === 'string' && data.alamat.trim()) {
+            try {
+              parsedObj = JSON.parse(data.alamat) as Partial<AttendancePolicy>;
+            } catch {
+              parsedObj = {};
+            }
+          }
+          const rawExemptStr = typeof data.catatan === 'string' ? data.catatan.trim() : '';
+          const exemptFromCatatan =
+            rawExemptStr === '__none__'
+              ? []
+              : rawExemptStr
+                  ? rawExemptStr
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  : [...DEFAULT_GPS_EXEMPT_UIDS];
+          attendancePolicy = normalizeAttendancePolicy({
+            autoCheckoutEnabled:
+              typeof parsedObj.autoCheckoutEnabled === 'boolean'
+                ? parsedObj.autoCheckoutEnabled
+                : data.layanan !== 'auto_pulang_nonaktif',
+            noCheckoutPenaltyMinutes: parsedObj.noCheckoutPenaltyMinutes,
+            exemptUids: Array.isArray(parsedObj.exemptUids)
+              ? parsedObj.exemptUids
+              : exemptFromCatatan,
+          });
+          continue;
+        }
 
         if (docId.startsWith(LOCATION_POINT_PREFIX)) {
           const pointId = docId.slice(LOCATION_POINT_PREFIX.length);
@@ -808,7 +851,7 @@ export function subscribeMultiLocations(
         return a.name.localeCompare(b.name, 'id');
       });
 
-      onData({ points, staffLocations });
+      onData({ points, staffLocations, attendancePolicy });
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, COLLECTIONS.clinicInfo);
@@ -928,6 +971,53 @@ export async function saveStaffLocations(
       error,
       OperationType.WRITE,
       `${COLLECTIONS.clinicInfo}/${docId}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function saveAttendancePolicy(
+  policy: AttendancePolicy,
+  activeUser?: StaffMember | null
+): Promise<AttendancePolicy> {
+  const clean = normalizeAttendancePolicy(policy);
+  // Fit exempt UIDs into clinic_info.catatan (<= 400 chars) without splitting mid-ID
+  let exemptEncoded = '';
+  const fittedExempt: string[] = [];
+  for (const uid of clean.exemptUids) {
+    const safeUid = sanitizeDocKey(uid);
+    if (!safeUid) continue;
+    const candidate = exemptEncoded ? `${exemptEncoded},${safeUid}` : safeUid;
+    if (candidate.length <= 400) {
+      exemptEncoded = candidate;
+      fittedExempt.push(safeUid);
+    } else {
+      break;
+    }
+  }
+  const finalPolicy: AttendancePolicy = {
+    ...clean,
+    exemptUids: fittedExempt,
+  };
+  const payload = {
+    judul: 'Aturan Absensi',
+    layanan: finalPolicy.autoCheckoutEnabled ? 'auto_pulang_aktif' : 'auto_pulang_nonaktif',
+    alamat: JSON.stringify({
+      autoCheckoutEnabled: finalPolicy.autoCheckoutEnabled,
+      noCheckoutPenaltyMinutes: finalPolicy.noCheckoutPenaltyMinutes,
+    }).slice(0, 300),
+    catatan: fittedExempt.length > 0 ? exemptEncoded : '__none__',
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, ATTENDANCE_POLICY_DOC_ID), payload);
+    return finalPolicy;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${ATTENDANCE_POLICY_DOC_ID}`,
       activeUser
     );
     throw new Error(formatFirebaseUserMessage(error));

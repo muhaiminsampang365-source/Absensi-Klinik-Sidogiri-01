@@ -1,8 +1,8 @@
 import {
+  Ambulance,
   Banknote,
   Bell,
   Calendar,
-  Car,
   ChevronRight,
   Clock,
   FileText,
@@ -156,10 +156,10 @@ export function MobileDashboardHome({
         },
         {
           key: 'tarif',
-          label: 'Tarif Mobil',
-          bg: '#fef3c7',
-          color: '#d97706',
-          icon: Car,
+          label: 'Tarif Ambulance',
+          bg: '#fee2e2',
+          color: '#dc2626',
+          icon: Ambulance,
           onClick: () => onNavigate('tarif'),
         },
         {
@@ -197,19 +197,11 @@ export function MobileDashboardHome({
           onClick: () => onNavigate('jadwal'),
         },
         {
-          key: 'bisyarah',
-          label: 'Slip Bisyarah',
-          bg: '#dcfce7',
-          color: '#15803d',
-          icon: Banknote,
-          onClick: () => onNavigate('bisyarah'),
-        },
-        {
           key: 'tarif',
-          label: 'Tarif Mobil',
-          bg: '#fef3c7',
-          color: '#d97706',
-          icon: Car,
+          label: 'Tarif Ambulance',
+          bg: '#fee2e2',
+          color: '#dc2626',
+          icon: Ambulance,
           onClick: () => onNavigate('tarif'),
         },
         {

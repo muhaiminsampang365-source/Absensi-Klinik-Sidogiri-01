@@ -15,12 +15,15 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AttendancePolicy,
   CLINIC_LOCATION,
+  INITIAL_ATTENDANCE_POLICY,
   LocationPoint,
   LocationSettings,
   StaffLocationMap,
   StaffMember,
   calculateDistanceMeters,
+  formatLateMinutes,
   normalizeLocationSettings,
 } from '../data/clinicData';
 import { LocationMapPicker } from './LocationMapPicker';
@@ -30,13 +33,16 @@ interface LokasiRadiusViewProps {
   points: LocationPoint[];
   staff: StaffMember[];
   staffLocations: StaffLocationMap;
+  attendancePolicy?: AttendancePolicy;
   onSaveSettings: (next: LocationSettings) => Promise<void>;
   onSavePoint: (point: LocationPoint) => Promise<void>;
   onDeletePoint: (point: LocationPoint) => Promise<void>;
   onSaveStaffLocations: (member: StaffMember, locationIds: string[]) => Promise<void>;
+  onSavePolicy?: (next: AttendancePolicy) => Promise<void>;
 }
 
 const RADIUS_PRESETS = [50, 100, 150, 250, 500, 1000] as const;
+const PENALTY_PRESETS = [0, 30, 60, 90, 120] as const;
 
 type LokasiSubTab = 'points' | 'staff';
 
@@ -45,10 +51,12 @@ export function LokasiRadiusView({
   points,
   staff,
   staffLocations,
+  attendancePolicy = INITIAL_ATTENDANCE_POLICY,
   onSaveSettings,
   onSavePoint,
   onDeletePoint,
   onSaveStaffLocations,
+  onSavePolicy,
 }: LokasiRadiusViewProps) {
   const [subTab, setSubTab] = useState<LokasiSubTab>('points');
 
@@ -57,6 +65,15 @@ export function LokasiRadiusView({
   const [allowDesktopNoGps, setAllowDesktopNoGps] = useState(settings.allowDesktopNoGps);
   const [maxAccInput, setMaxAccInput] = useState(String(settings.maxAccuracyMeters));
   const [isSavingGlobal, setIsSavingGlobal] = useState(false);
+
+  // Auto-checkout & penalty policy state
+  const [autoCheckoutEnabled, setAutoCheckoutEnabled] = useState(
+    attendancePolicy.autoCheckoutEnabled
+  );
+  const [penaltyMinutesInput, setPenaltyMinutesInput] = useState(
+    String(attendancePolicy.noCheckoutPenaltyMinutes)
+  );
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false);
 
   // Add/Edit location point form
   const [formOpen, setFormOpen] = useState(false);
@@ -91,6 +108,11 @@ export function LokasiRadiusView({
     setAllowDesktopNoGps(settings.allowDesktopNoGps);
     setMaxAccInput(String(settings.maxAccuracyMeters));
   }, [settings]);
+
+  useEffect(() => {
+    setAutoCheckoutEnabled(attendancePolicy.autoCheckoutEnabled);
+    setPenaltyMinutesInput(String(attendancePolicy.noCheckoutPenaltyMinutes));
+  }, [attendancePolicy]);
 
   const activePoints = useMemo(() => points.filter((p) => p.active), [points]);
 
@@ -139,6 +161,72 @@ export function LokasiRadiusView({
       });
     } finally {
       setIsSavingGlobal(false);
+    }
+  };
+
+  const handleSavePolicy = async () => {
+    if (!onSavePolicy) return;
+    const parsedPenalty = Number(penaltyMinutesInput);
+    if (!Number.isFinite(parsedPenalty) || parsedPenalty < 0 || parsedPenalty > 480) {
+      setFeedback({
+        text: 'Pengurangan jam piket harus antara 0 hingga 480 menit (8 jam).',
+        isError: true,
+      });
+      return;
+    }
+    const nextPolicy: AttendancePolicy = {
+      autoCheckoutEnabled,
+      noCheckoutPenaltyMinutes: Math.round(parsedPenalty),
+      exemptUids: attendancePolicy.exemptUids,
+    };
+    setIsSavingPolicy(true);
+    setFeedback(null);
+    try {
+      await onSavePolicy(nextPolicy);
+      setFeedback({
+        text: `Aturan jam piket tersimpan: ${
+          nextPolicy.autoCheckoutEnabled
+            ? `otomatis absen pulang AKTIF dengan potongan ${formatLateMinutes(nextPolicy.noCheckoutPenaltyMinutes)}.`
+            : 'otomatis absen pulang NONAKTIF.'
+        }`,
+        isError: false,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Gagal menyimpan aturan jam piket.',
+        isError: true,
+      });
+    } finally {
+      setIsSavingPolicy(false);
+    }
+  };
+
+  const handleToggleExemptUid = async (member: StaffMember) => {
+    if (!onSavePolicy) return;
+    const isExempt = attendancePolicy.exemptUids.includes(member.uid);
+    const nextExempt = isExempt
+      ? attendancePolicy.exemptUids.filter((id) => id !== member.uid)
+      : [...attendancePolicy.exemptUids, member.uid];
+    setSavingStaffUid(member.uid);
+    setFeedback(null);
+    try {
+      await onSavePolicy({
+        ...attendancePolicy,
+        exemptUids: Array.from(new Set(nextExempt)),
+      });
+      setFeedback({
+        text: isExempt
+          ? `${member.n} (ID ${member.uid}) sekarang wajib berada di dalam radius klinik saat absen Masuk & Pulang.`
+          : `${member.n} (ID ${member.uid}) diizinkan absen Masuk & Pulang walaupun di luar klinik.`,
+        isError: false,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Gagal mengubah status bebas radius.',
+        isError: true,
+      });
+    } finally {
+      setSavingStaffUid(null);
     }
   };
 
@@ -375,11 +463,11 @@ export function LokasiRadiusView({
         <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
           <div>
             <div className="text-sm font-semibold" style={{ color: 'var(--ks-ink)' }}>
-              Aktifkan Pembatasan Radius Lokasi untuk Absen Hadir
+              Aktifkan Pembatasan Radius Lokasi untuk Absen Masuk &amp; Pulang
             </div>
             <p className="mt-0.5 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
               {enabled
-                ? 'Aktif: absen Masuk di luar radius otomatis DITOLAK dan menampilkan jarak menuju gerbang klinik. Tombol Izin tetap bebas tanpa lokasi.'
+                ? 'Aktif: absen Masuk maupun Pulang di luar radius otomatis DITOLAK dan menampilkan jarak menuju gerbang klinik. Tombol Izin & ID pengecualian tetap bebas lokasi.'
                 : 'Nonaktif: semua staf, petugas, Admin, dan Kabag tetap bisa absen walaupun GPS dimatikan.'}
             </p>
           </div>
@@ -443,6 +531,98 @@ export function LokasiRadiusView({
           </button>
         </div>
       </div>
+
+      {/* Aturan Jam Piket & Auto-Pulang */}
+      {onSavePolicy && (
+        <div
+          className="rounded-xl border p-4 space-y-3"
+          style={{
+            backgroundColor: 'var(--ks-bg)',
+            borderColor: autoCheckoutEnabled ? 'var(--ks-gold)' : 'var(--ks-line)',
+          }}
+        >
+          <label className="flex items-start justify-between gap-4 cursor-pointer select-none">
+            <div>
+              <div className="text-sm font-semibold" style={{ color: 'var(--ks-ink)' }}>
+                Otomatis Pulang &amp; Potongan Jam Piket (Jika Tidak Absen Pulang)
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+                Jika ada absen <strong>Masuk</strong> namun staf lupa absen <strong>Pulang</strong>, sistem otomatis mencatat <strong>Pulang</strong> dan memotong kewajiban jam piket sesuai angka di bawah (default 60 menit / 1 jam).
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoCheckoutEnabled}
+              onChange={(e) => setAutoCheckoutEnabled(e.target.checked)}
+              className="mt-1 h-5 w-5 shrink-0 accent-[var(--ks-accent)] cursor-pointer"
+            />
+          </label>
+
+          <div
+            className="pt-3 border-t flex flex-wrap items-end justify-between gap-3"
+            style={{ borderColor: 'var(--ks-line)' }}
+          >
+            <div className="space-y-1.5">
+              <label
+                htmlFor="penalty-minutes"
+                className="block text-xs font-semibold"
+                style={{ color: 'var(--ks-ink)' }}
+              >
+                Pengurangan jam piket (menit) — bebas diatur admin
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="penalty-minutes"
+                  type="number"
+                  min={0}
+                  max={480}
+                  step={1}
+                  value={penaltyMinutesInput}
+                  onChange={(e) => setPenaltyMinutesInput(e.target.value)}
+                  className="w-24 min-h-[38px] px-2.5 rounded-lg border text-sm font-semibold tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--ks-card)',
+                    borderColor: 'var(--ks-line)',
+                    color: 'var(--ks-ink)',
+                  }}
+                />
+                <span className="text-xs font-medium" style={{ color: 'var(--ks-accent)' }}>
+                  = {formatLateMinutes(Number(penaltyMinutesInput) || 0)}
+                </span>
+                {PENALTY_PRESETS.map((preset) => {
+                  const active = Number(penaltyMinutesInput) === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setPenaltyMinutesInput(String(preset))}
+                      className="px-2 min-h-[30px] rounded-lg border text-[11px] font-semibold tabular-nums cursor-pointer"
+                      style={{
+                        borderColor: active ? 'var(--ks-accent)' : 'var(--ks-line)',
+                        backgroundColor: active ? 'var(--ks-accent)' : 'var(--ks-card)',
+                        color: active ? '#ffffff' : 'var(--ks-mut)',
+                      }}
+                    >
+                      {preset === 0 ? '0 mnt' : preset % 60 === 0 ? `${preset / 60} jam` : `${preset} mnt`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSavingPolicy}
+              onClick={() => void handleSavePolicy()}
+              className="inline-flex items-center gap-1.5 px-4 min-h-[38px] rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              style={{ backgroundColor: 'var(--ks-ok)' }}
+            >
+              <Save className="h-3.5 w-3.5" />
+              {isSavingPolicy ? 'Menyimpan…' : 'Simpan Aturan Jam'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -821,6 +1001,7 @@ export function LokasiRadiusView({
                 .filter((x): x is string => Boolean(x));
               const isEditing = editingStaffUid === member.uid;
               const isSaving = savingStaffUid === member.uid;
+              const isExempt = attendancePolicy.exemptUids.includes(member.uid);
 
               return (
                 <div
@@ -830,16 +1011,26 @@ export function LokasiRadiusView({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-semibold text-sm" style={{ color: 'var(--ks-ink)' }}>
-                        {member.n}
+                      <div className="font-semibold text-sm flex flex-wrap items-center gap-2" style={{ color: 'var(--ks-ink)' }}>
+                        <span>{member.n}</span>
+                        {isExempt && (
+                          <span
+                            className="px-2 py-0.5 rounded-md text-[10px] font-semibold"
+                            style={{ backgroundColor: '#dcfce7', color: '#15803d' }}
+                          >
+                            Bebas Radius GPS
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs" style={{ color: 'var(--ks-mut)' }}>
                         {member.r} · ID {member.uid}
                       </div>
-                      <div className="mt-1 text-xs font-medium" style={{ color: assignedNames.length > 0 ? 'var(--ks-accent)' : 'var(--ks-ok)' }}>
-                        {assignedNames.length > 0
-                          ? `Lokasi (${assignedNames.length}): ${assignedNames.join(' · ')}`
-                          : `Semua lokasi aktif (${activePoints.length})`}
+                      <div className="mt-1 text-xs font-medium" style={{ color: isExempt ? 'var(--ks-ok)' : assignedNames.length > 0 ? 'var(--ks-accent)' : 'var(--ks-ok)' }}>
+                        {isExempt
+                          ? 'Bebas absen Masuk & Pulang di luar klinik'
+                          : assignedNames.length > 0
+                            ? `Lokasi (${assignedNames.length}): ${assignedNames.join(' · ')}`
+                            : `Semua lokasi aktif (${activePoints.length})`}
                       </div>
                     </div>
 
@@ -862,6 +1053,33 @@ export function LokasiRadiusView({
                       className="mt-3 pt-3 border-t space-y-3"
                       style={{ borderColor: 'var(--ks-line)' }}
                     >
+                      {onSavePolicy && (
+                        <label
+                          className="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer select-none"
+                          style={{
+                            borderColor: isExempt ? 'var(--ks-ok)' : 'var(--ks-line)',
+                            backgroundColor: isExempt
+                              ? 'color-mix(in srgb, var(--ks-ok) 10%, transparent)'
+                              : 'var(--ks-bg)',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={isSaving}
+                            checked={isExempt}
+                            onChange={() => void handleToggleExemptUid(member)}
+                            className="mt-0.5 h-4 w-4 accent-[var(--ks-ok)] cursor-pointer shrink-0"
+                          />
+                          <div>
+                            <div className="text-xs font-semibold" style={{ color: 'var(--ks-ink)' }}>
+                              Bebas Radius GPS (boleh absen Masuk &amp; Pulang di luar klinik)
+                            </div>
+                            <p className="text-[11px] mt-0.5" style={{ color: 'var(--ks-mut)' }}>
+                              Cocok untuk sopir ambulance atau petugas tugas luar. Langsung tersimpan saat dicentang.
+                            </p>
+                          </div>
+                        </label>
+                      )}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {activePoints.map((pt) => {
                           const checked = draftIds.includes(pt.id);

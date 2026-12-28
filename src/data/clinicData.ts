@@ -69,7 +69,7 @@ export interface ClinicServiceInfo {
   catatan: string;
 }
 
-export const LOGO_SRC = '/assets/logo-klinik-sidogiri.jpg';
+export const LOGO_SRC = '/assets/aistudio/WhatsApp_Image_2026-11-06_at_21.11.32_2486a405.jpeg';
 
 export interface LocationSettings {
   lat: number;
@@ -91,6 +91,20 @@ export interface LocationPoint {
 
 export type StaffLocationMap = Record<string, string[]>;
 
+export interface AttendancePolicy {
+  autoCheckoutEnabled: boolean;
+  noCheckoutPenaltyMinutes: number;
+  exemptUids: string[];
+}
+
+export const DEFAULT_GPS_EXEMPT_UIDS: readonly string[] = ['14480026', '14480025'];
+
+export const INITIAL_ATTENDANCE_POLICY: AttendancePolicy = {
+  autoCheckoutEnabled: true,
+  noCheckoutPenaltyMinutes: 60, // 1 jam default
+  exemptUids: [...DEFAULT_GPS_EXEMPT_UIDS],
+};
+
 export const STORAGE_KEYS = {
   staff: 'ks_staff',
   logs: 'ks_logs',
@@ -99,6 +113,7 @@ export const STORAGE_KEYS = {
   locationSettings: 'ks_location_settings',
   locationPoints: 'ks_location_points',
   staffLocations: 'ks_staff_locations',
+  attendancePolicy: 'ks_attendance_policy',
   session: 'ks_me',
   theme: 'ks_theme',
   biometricCreds: 'ks_biometric_creds',
@@ -407,8 +422,12 @@ export interface BisyarahStaffSummary {
 
 export function buildBisyarahSummary(
   logs: AttendanceLog[],
-  staffList: StaffMember[] = []
+  staffList: StaffMember[] = [],
+  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY
 ): BisyarahStaffSummary[] {
+  const effectiveLogs = policy.autoCheckoutEnabled
+    ? withVirtualAutoCheckouts(logs, policy)
+    : logs;
   const map = new Map<string, BisyarahStaffSummary>();
 
   const ensureEntry = (uid: string | undefined, name: string, role: string): BisyarahStaffSummary => {
@@ -449,7 +468,7 @@ export function buildBisyarahSummary(
     }
   }
 
-  for (const log of logs) {
+  for (const log of effectiveLogs) {
     const entry = ensureEntry(log.uid, log.n, log.r);
     if (isIzinLog(log)) {
       entry.izinCount += 1;
@@ -681,6 +700,10 @@ export function isSameLocalDate(a: Date, b: Date): boolean {
   );
 }
 
+export function isOvernightShift(shift?: ShiftKey): boolean {
+  return shift === 'Malam' || shift === 'Petugas Malam';
+}
+
 export function isActiveOpenCheckIn(
   lastLog: AttendanceLog | null,
   nowMs: number = Date.now()
@@ -688,10 +711,122 @@ export function isActiveOpenCheckIn(
   if (!lastLog || isIzinLog(lastLog) || lastLog.k !== 'Masuk' || !lastLog.ts) return false;
   const ageMs = nowMs - lastLog.ts;
   if (ageMs < 0 || ageMs >= SHIFT_OPEN_MAX_AGE_MS) return false;
-  if (lastLog.sh) {
+  if (isOvernightShift(lastLog.sh)) {
     return true;
   }
   return isSameLocalDate(new Date(lastLog.ts), new Date(nowMs));
+}
+
+export function isForgottenOpenCheckIn(
+  log: AttendanceLog | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!log || isIzinLog(log) || log.k !== 'Masuk' || !log.ts) return false;
+  if (log.ts >= nowMs) return false;
+  return !isActiveOpenCheckIn(log, nowMs);
+}
+
+export function buildAutoCheckoutLog(
+  openMasuk: AttendanceLog,
+  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  options?: { virtualId?: string; referenceTs?: number }
+): AttendanceLog {
+  const masukTs = openMasuk.ts ?? Date.now();
+  const masukDate = new Date(masukTs);
+  const penaltyMin = Math.max(0, Math.round(policy.noCheckoutPenaltyMinutes));
+  const requiredHours = openMasuk.sh && SHIFTS[openMasuk.sh] ? SHIFTS[openMasuk.sh].h : 8;
+  const requiredMin = requiredHours * 60;
+  const effectiveDurationMin = Math.max(0, requiredMin - penaltyMin);
+
+  let autoTs = masukTs + effectiveDurationMin * 60000;
+  if (!isOvernightShift(openMasuk.sh)) {
+    const endOfDay = new Date(
+      masukDate.getFullYear(),
+      masukDate.getMonth(),
+      masukDate.getDate(),
+      23,
+      59,
+      0,
+      0
+    ).getTime();
+    if (autoTs > endOfDay) autoTs = endOfDay;
+  }
+  if (options?.referenceTs && autoTs >= options.referenceTs) {
+    autoTs = Math.max(masukTs + 60000, options.referenceTs - 60000);
+  }
+  if (autoTs <= masukTs) autoTs = masukTs + 60000;
+
+  const durationText = formatDuration(effectiveDurationMin);
+  const penaltyText = formatLateMinutes(penaltyMin);
+  const statusText =
+    penaltyMin > 0
+      ? `Otomatis pulang · Tidak absen pulang · Durasi ${durationText} · Kurang ${penaltyText} (potong bisyarah)`
+      : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText}`;
+
+  return {
+    ...(options?.virtualId ? { id: options.virtualId } : {}),
+    uid: openMasuk.uid,
+    ts: autoTs,
+    w: formatLogTime(new Date(autoTs)),
+    n: openMasuk.n,
+    r: openMasuk.r,
+    k: 'Pulang',
+    m: 'Otomatis',
+    st: statusText,
+    ...(openMasuk.sh ? { sh: openMasuk.sh } : {}),
+  };
+}
+
+export function withVirtualAutoCheckouts(
+  logs: AttendanceLog[],
+  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  nowMs: number = Date.now()
+): AttendanceLog[] {
+  if (!policy.autoCheckoutEnabled || logs.length === 0) return logs;
+
+  const sorted = [...logs].sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  const openByPerson = new Map<string, AttendanceLog>();
+  const output: AttendanceLog[] = [];
+
+  for (const log of sorted) {
+    const personKey = normalizePersonName(log.n) || log.uid || 'unknown';
+    const open = openByPerson.get(personKey);
+
+    if (log.k === 'Masuk' && !isIzinLog(log)) {
+      if (open && open.ts && log.ts && log.ts > open.ts) {
+        output.push(
+          buildAutoCheckoutLog(open, policy, {
+            virtualId: `auto-${personKey}-${open.ts}`,
+            referenceTs: log.ts,
+          })
+        );
+      }
+      openByPerson.set(personKey, log);
+      output.push(log);
+    } else if (log.k === 'Pulang') {
+      if (open) {
+        openByPerson.delete(personKey);
+      }
+      output.push(log);
+    } else {
+      output.push(log);
+    }
+  }
+
+  // Close any remaining unclosed past-day check-ins relative to nowMs
+  for (const [personKey, open] of openByPerson.entries()) {
+    if (isForgottenOpenCheckIn(open, nowMs) && open.ts) {
+      output.push(
+        buildAutoCheckoutLog(open, policy, {
+          virtualId: `auto-${personKey}-${open.ts}`,
+          referenceTs: nowMs,
+        })
+      );
+    }
+  }
+
+  output.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  return output;
 }
 
 function parseMinutesFragment(fragment: string): number {
@@ -1007,6 +1142,66 @@ export function saveStoredStaffLocations(map: StaffLocationMap): void {
   }
 }
 
+export function normalizeAttendancePolicy(raw: unknown): AttendancePolicy {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      autoCheckoutEnabled: INITIAL_ATTENDANCE_POLICY.autoCheckoutEnabled,
+      noCheckoutPenaltyMinutes: INITIAL_ATTENDANCE_POLICY.noCheckoutPenaltyMinutes,
+      exemptUids: [...DEFAULT_GPS_EXEMPT_UIDS],
+    };
+  }
+  const obj = raw as Partial<AttendancePolicy>;
+  const penalty = Number(obj.noCheckoutPenaltyMinutes);
+  const rawExempt = Array.isArray(obj.exemptUids)
+    ? obj.exemptUids
+        .map((x) => String(x).trim())
+        .filter(Boolean)
+    : [...DEFAULT_GPS_EXEMPT_UIDS];
+
+  return {
+    autoCheckoutEnabled:
+      typeof obj.autoCheckoutEnabled === 'boolean'
+        ? obj.autoCheckoutEnabled
+        : INITIAL_ATTENDANCE_POLICY.autoCheckoutEnabled,
+    noCheckoutPenaltyMinutes:
+      Number.isFinite(penalty) && penalty >= 0 && penalty <= 480
+        ? Math.round(penalty)
+        : INITIAL_ATTENDANCE_POLICY.noCheckoutPenaltyMinutes,
+    exemptUids: Array.from(new Set(rawExempt)),
+  };
+}
+
+export function loadStoredAttendancePolicy(): AttendancePolicy {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.attendancePolicy);
+    if (!raw) return normalizeAttendancePolicy(INITIAL_ATTENDANCE_POLICY);
+    return normalizeAttendancePolicy(JSON.parse(raw));
+  } catch {
+    return normalizeAttendancePolicy(INITIAL_ATTENDANCE_POLICY);
+  }
+}
+
+export function saveStoredAttendancePolicy(policy: AttendancePolicy): void {
+  try {
+    localStorage.setItem(
+      STORAGE_KEYS.attendancePolicy,
+      JSON.stringify(normalizeAttendancePolicy(policy))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function isGpsExemptUser(
+  user: Pick<StaffMember, 'uid' | 'aliasUid'> | null | undefined,
+  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY
+): boolean {
+  if (!user) return false;
+  if (policy.exemptUids.includes(user.uid)) return true;
+  if (user.aliasUid && policy.exemptUids.includes(user.aliasUid)) return true;
+  return false;
+}
+
 export function getAllowedLocationsForStaff(
   uid: string,
   points: LocationPoint[],
@@ -1034,7 +1229,8 @@ export function getAllowedLocationsForStaff(
 
 export async function checkLocationRadius(
   cfg: LocationSettings,
-  allowedPoints?: LocationPoint[]
+  allowedPoints?: LocationPoint[],
+  actionLabel: 'masuk' | 'pulang' = 'masuk'
 ): Promise<{ ok: true; matchedPoint?: LocationPoint } | { ok: false; message: string }> {
   if (!cfg.enabled) return { ok: true };
   if (cfg.allowDesktopNoGps && !isMobileDevice()) return { ok: true };
@@ -1099,14 +1295,14 @@ export async function checkLocationRadius(
 
         resolve({
           ok: false,
-          message: `Absen masuk ditolak — Anda berada di luar radius lokasi. Jarak Anda saat ini ${nearestDist} m dari ${nearest.point.name} (batas radius ${nearest.point.radiusMeters} m, perlu mendekat sekitar ${remaining} m lagi). Silakan masuk ke gerbang klinik lalu coba absen kembali.${othersText}`,
+          message: `Absen ${actionLabel} ditolak — Anda berada di luar radius lokasi. Jarak Anda saat ini ${nearestDist} m dari ${nearest.point.name} (batas radius ${nearest.point.radiusMeters} m, perlu mendekat sekitar ${remaining} m lagi). Silakan masuk ke gerbang klinik lalu coba absen ${actionLabel} kembali.${othersText}`,
         });
       },
       (err) => {
         const msg =
           err.code === err.PERMISSION_DENIED
-            ? 'Absen masuk ditolak — izin lokasi ditolak. Aktifkan izin lokasi di HP/browser lalu masuk ke gerbang klinik untuk absen.'
-            : 'Absen masuk ditolak — gagal membaca lokasi GPS. Aktifkan GPS HP lalu masuk ke gerbang klinik dan coba kembali.';
+            ? `Absen ${actionLabel} ditolak — izin lokasi ditolak. Aktifkan izin lokasi di HP/browser lalu masuk ke gerbang klinik untuk absen.`
+            : `Absen ${actionLabel} ditolak — gagal membaca lokasi GPS. Aktifkan GPS HP lalu masuk ke gerbang klinik dan coba kembali.`;
         resolve({ ok: false, message: msg });
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
@@ -1200,11 +1396,15 @@ export function exportLogsToCsv(logs: AttendanceLog[], labelSuffix?: string): vo
 export function exportLogsToExcel(
   logs: AttendanceLog[],
   staffList: StaffMember[] = [],
-  periodLabel = 'Semua Periode'
+  periodLabel = 'Semua Periode',
+  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY
 ): void {
   const now = new Date();
+  const effectiveLogs = policy.autoCheckoutEnabled
+    ? withVirtualAutoCheckouts(logs, policy)
+    : logs;
 
-  const payrollRows = buildBisyarahSummary(logs, staffList);
+  const payrollRows = buildBisyarahSummary(effectiveLogs, staffList, policy);
   const payrollHeader = [
     'No',
     'Nama',
@@ -1286,7 +1486,7 @@ export function exportLogsToExcel(
     'Nominal Potongan (Rp)',
     'Status',
   ];
-  const dataRows = logs.map((l, idx) => {
+  const dataRows = effectiveLogs.map((l, idx) => {
     const m = parseAttendanceMetrics(l);
     const rate = getBisyarahRate(l.uid, l.n);
     const potongan = calculateLogDeduction(l, rate);
@@ -1329,7 +1529,7 @@ export function exportLogsToExcel(
   let izin = 0;
   let potongCount = 0;
   let totalDeductibleMinutes = 0;
-  for (const l of logs) {
+  for (const l of effectiveLogs) {
     if (isIzinLog(l)) {
       izin += 1;
     } else if (l.k === 'Masuk') {
@@ -1349,7 +1549,7 @@ export function exportLogsToExcel(
     ['Klinik', 'Klinik Pratama Sidogiri'],
     ['Periode Rekap', periodLabel],
     ['Waktu Unduh', `${formatDateId(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`],
-    ['Total Log Tercatat', logs.length],
+    ['Total Log Tercatat', effectiveLogs.length],
     ['Absen Masuk (Hadir)', masuk],
     ['Absen Pulang', pulang],
     ['Izin (Tanpa Jam)', izin],
@@ -1360,7 +1560,7 @@ export function exportLogsToExcel(
     ['Total Bisyarah Bersih (Rp)', totalBersih],
     [
       'Rumus Potongan',
-      'Proporsional per menit keterlambatan/kurang jam terhadap durasi shift (7/8/10 jam). Staf non-shift dan Izin tidak mengurangi bisyarah.',
+      `Proporsional per menit keterlambatan/kurang jam terhadap durasi shift (7/8/10 jam). Tidak absen pulang otomatis ditutup & dipotong ${policy.autoCheckoutEnabled ? formatLateMinutes(policy.noCheckoutPenaltyMinutes) : '0 menit'}. Staf non-shift dan Izin tidak mengurangi bisyarah.`,
     ],
   ]);
   summarySheet['!cols'] = [{ wch: 40 }, { wch: 68 }];

@@ -24,6 +24,7 @@ import { TarifKendaraanCard } from './components/TarifKendaraanCard';
 import {
   AttendanceKind,
   AttendanceLog,
+  AttendancePolicy,
   ClinicServiceInfo,
   DaySchedule,
   INITIAL_JADWAL_POLI,
@@ -39,6 +40,7 @@ import {
   StaffLocationMap,
   StaffMember,
   TabKey,
+  buildAutoCheckoutLog,
   checkLocationRadius,
   formatClock,
   formatDuration,
@@ -52,9 +54,12 @@ import {
   isActiveOpenCheckIn,
   isAdmin,
   isDeductionShift,
+  isForgottenOpenCheckIn,
+  isGpsExemptUser,
   isIzinLog,
   isSameLocalDate,
   isShiftStaff,
+  loadStoredAttendancePolicy,
   loadStoredLocationPoints,
   loadStoredLocationSettings,
   loadStoredLogs,
@@ -62,6 +67,7 @@ import {
   loadStoredServiceInfo,
   loadStoredStaff,
   loadStoredStaffLocations,
+  saveStoredAttendancePolicy,
   saveStoredLocationPoints,
   saveStoredLocationSettings,
   saveStoredLogs,
@@ -76,6 +82,7 @@ import {
   deleteLocationPoint,
   deleteStaffMember,
   fetchLatestLogForStaff,
+  saveAttendancePolicy,
   saveDaySchedule,
   saveLocationPoint,
   saveLocationSettings,
@@ -131,6 +138,9 @@ export default function App() {
   );
   const [staffLocations, setStaffLocations] = useState<StaffLocationMap>(() =>
     loadStoredStaffLocations()
+  );
+  const [attendancePolicy, setAttendancePolicy] = useState<AttendancePolicy>(() =>
+    loadStoredAttendancePolicy()
   );
 
   const [me, setMe] = useState<StaffMember | null>(() => {
@@ -307,11 +317,13 @@ export default function App() {
   useEffect(() => {
     if (!dbReady) return;
     const unsubscribe = subscribeMultiLocations(
-      ({ points, staffLocations: assignments }) => {
+      ({ points, staffLocations: assignments, attendancePolicy: remotePolicy }) => {
         setLocationPoints(points);
         saveStoredLocationPoints(points);
         setStaffLocations(assignments);
         saveStoredStaffLocations(assignments);
+        setAttendancePolicy(remotePolicy);
+        saveStoredAttendancePolicy(remotePolicy);
       },
       (friendlyMessage) => {
         setSyncError(friendlyMessage);
@@ -452,7 +464,13 @@ export default function App() {
   };
 
   const handleNavigate = (route: DashboardRoute) => {
-    if (!userIsAdmin && (route === 'staff' || route === 'rekap' || route === 'lokasi')) {
+    if (
+      !userIsAdmin &&
+      (route === 'staff' ||
+        route === 'rekap' ||
+        route === 'lokasi' ||
+        route === 'bisyarah')
+    ) {
       setDashboardRoute('home');
       return;
     }
@@ -604,6 +622,22 @@ export default function App() {
     }
   };
 
+  const handleSaveAttendancePolicy = async (nextPolicy: AttendancePolicy): Promise<void> => {
+    try {
+      const saved = await saveAttendancePolicy(nextPolicy, me);
+      setAttendancePolicy(saved);
+      saveStoredAttendancePolicy(saved);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan aturan jam piket ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
   const handleSeedSchedule = async (): Promise<void> => {
     try {
       await seedInitialScheduleToFirestore(me);
@@ -651,14 +685,23 @@ export default function App() {
       }
     }
 
-    if (kind === 'Masuk' && !isAdmin(me) && locationSettings.enabled) {
+    if (
+      (kind === 'Masuk' || kind === 'Pulang') &&
+      !isAdmin(me) &&
+      !isGpsExemptUser(me, attendancePolicy) &&
+      locationSettings.enabled
+    ) {
       const allowedPoints = getAllowedLocationsForStaff(
         me.uid,
         locationPoints,
         staffLocations,
         locationSettings
       );
-      const locCheck = await checkLocationRadius(locationSettings, allowedPoints);
+      const locCheck = await checkLocationRadius(
+        locationSettings,
+        allowedPoints,
+        kind === 'Pulang' ? 'pulang' : 'masuk'
+      );
       if (!locCheck.ok) {
         return {
           text: locCheck.message,
@@ -672,6 +715,29 @@ export default function App() {
     const fullTimeLabel = `${formatFullDateId(current)} pukul ${formatClock(current)} WIB`;
     const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
     const hasOpenCheckIn = isActiveOpenCheckIn(lastMine, current.getTime());
+
+    let autoClosedNote = '';
+    if (
+      kind === 'Masuk' &&
+      attendancePolicy.autoCheckoutEnabled &&
+      lastMine &&
+      isForgottenOpenCheckIn(lastMine, current.getTime())
+    ) {
+      try {
+        const autoLog = buildAutoCheckoutLog(lastMine, attendancePolicy, {
+          referenceTs: current.getTime(),
+        });
+        await addAttendanceLog(autoLog, me);
+        const penaltyLabel = formatLateMinutes(attendancePolicy.noCheckoutPenaltyMinutes);
+        autoClosedNote = ` Catatan: absen pulang otomatis tercatat untuk ${lastMine.w}${
+          attendancePolicy.noCheckoutPenaltyMinutes > 0
+            ? ` (potong ${penaltyLabel}).`
+            : '.'
+        }`;
+      } catch {
+        // Non-blocking fallback: virtual auto-checkout will still apply in reports
+      }
+    }
 
     if (kind === 'Izin') {
       if (hasOpenCheckIn && lastMine) {
@@ -768,7 +834,7 @@ export default function App() {
         );
         setSyncError(null);
         return {
-          text: `✓ ${me.n} — Absen ${kind} berhasil. ${fullTimeLabel}.${feedbackSuffix}`,
+          text: `✓ ${me.n} — Absen ${kind} berhasil. ${fullTimeLabel}.${feedbackSuffix}${autoClosedNote}`,
           isWarning: warn,
         };
       } catch (err) {
@@ -831,7 +897,8 @@ export default function App() {
               ? eligible
                 ? ` Telat ${lateLabel} (masuk hitungan potong bisyarah).`
                 : ` Telat ${lateLabel} (tidak mengurangi bisyarah).`
-              : ' Tepat waktu.'),
+              : ' Tepat waktu.') +
+            autoClosedNote,
           isWarning: lateMinutes > 0,
         };
       } catch (err) {
@@ -925,14 +992,22 @@ export default function App() {
       }
     }
 
-    if (kind === 'Masuk' && locationSettings.enabled) {
+    if (
+      (kind === 'Masuk' || kind === 'Pulang') &&
+      !isGpsExemptUser(staffMember, attendancePolicy) &&
+      locationSettings.enabled
+    ) {
       const allowedPoints = getAllowedLocationsForStaff(
         staffMember.uid,
         locationPoints,
         staffLocations,
         locationSettings
       );
-      const locCheck = await checkLocationRadius(locationSettings, allowedPoints);
+      const locCheck = await checkLocationRadius(
+        locationSettings,
+        allowedPoints,
+        kind === 'Pulang' ? 'pulang' : 'masuk'
+      );
       if (!locCheck.ok) {
         return {
           ok: false,
@@ -948,6 +1023,32 @@ export default function App() {
     }
 
     const hasOpenCheckIn = isActiveOpenCheckIn(latestLog, current.getTime());
+
+    let kioskAutoNote = '';
+    if (
+      kind === 'Masuk' &&
+      attendancePolicy.autoCheckoutEnabled &&
+      latestLog &&
+      isForgottenOpenCheckIn(latestLog, current.getTime())
+    ) {
+      try {
+        const autoLog = buildAutoCheckoutLog(latestLog, attendancePolicy, {
+          referenceTs: current.getTime(),
+        });
+        await addAttendanceLog(autoLog, staffMember);
+        setLogs((prev) => {
+          const next = [...prev, autoLog];
+          saveStoredLogs(next);
+          return next;
+        });
+        const penaltyLabel = formatLateMinutes(attendancePolicy.noCheckoutPenaltyMinutes);
+        kioskAutoNote = ` (Otomatis pulang ${latestLog.w}${
+          attendancePolicy.noCheckoutPenaltyMinutes > 0 ? ` · potong ${penaltyLabel}` : ''
+        })`;
+      } catch {
+        // non-blocking fallback
+      }
+    }
 
     if (kind === 'Izin') {
       if (hasOpenCheckIn && latestLog) {
@@ -1099,7 +1200,7 @@ export default function App() {
           checkOutTs,
           durationMinutes,
           statusText,
-          message,
+          message: `${message}${kioskAutoNote}`,
           isWarning,
         };
       } catch (err) {
@@ -1194,7 +1295,7 @@ export default function App() {
           durationMinutes: 0,
           shift: activeShift,
           statusText,
-          message,
+          message: `${message}${kioskAutoNote}`,
           isWarning: lateMinutes > 0,
         };
       } catch (err) {
@@ -1428,6 +1529,7 @@ export default function App() {
             {dashboardRoute === 'riwayat' && (
               <RiwayatCardsView
                 logs={myLogs}
+                attendancePolicy={attendancePolicy}
                 title="Riwayat Absensi"
                 subtitle={`${me.n} · ID ${me.uid}`}
                 onBack={() => handleNavigate('home')}
@@ -1469,10 +1571,11 @@ export default function App() {
               </div>
             )}
 
-            {dashboardRoute === 'bisyarah' && (
+            {userIsAdmin && dashboardRoute === 'bisyarah' && (
               <PersonalSlipBisyarahView
                 me={me}
                 myLogs={myLogs}
+                attendancePolicy={attendancePolicy}
                 onBack={() => handleNavigate('home')}
               />
             )}
@@ -1494,7 +1597,7 @@ export default function App() {
                     <ArrowLeft className="h-5 w-5" />
                   </button>
                   <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--ks-ink)' }}>
-                    Tarif Kendaraan
+                    Tarif Ambulance
                   </h1>
                 </div>
                 <TarifKendaraanCard />
@@ -1541,7 +1644,12 @@ export default function App() {
             )}
 
             {userIsAdmin && dashboardRoute === 'rekap' && (
-              <RekapView logs={logs} staff={staff} onClearLogs={handleClearLogs} />
+              <RekapView
+                logs={logs}
+                staff={staff}
+                attendancePolicy={attendancePolicy}
+                onClearLogs={handleClearLogs}
+              />
             )}
 
             {userIsAdmin && dashboardRoute === 'lokasi' && (
@@ -1550,10 +1658,12 @@ export default function App() {
                 points={locationPoints}
                 staff={staff}
                 staffLocations={staffLocations}
+                attendancePolicy={attendancePolicy}
                 onSaveSettings={handleSaveLocationSettings}
                 onSavePoint={handleSaveLocationPoint}
                 onDeletePoint={handleDeleteLocationPoint}
                 onSaveStaffLocations={handleSaveStaffLocations}
+                onSavePolicy={handleSaveAttendancePolicy}
               />
             )}
           </main>

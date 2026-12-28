@@ -41,7 +41,6 @@ import {
   removeQuickPinForUid,
   saveQuickPinForUser,
 } from '../utils/biometric';
-import { TarifKendaraanCard } from './TarifKendaraanCard';
 
 interface FeedbackState {
   text: string;
@@ -854,8 +853,6 @@ export function AbsenView({
             </div>
           )}
         </div>
-
-        <TarifKendaraanCard compact />
       </aside>
     </div>
   );

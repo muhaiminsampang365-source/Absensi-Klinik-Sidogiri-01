@@ -2,14 +2,18 @@ import { useMemo, useState } from 'react';
 import { Clock, Filter, ArrowLeft } from 'lucide-react';
 import {
   AttendanceLog,
+  AttendancePolicy,
   FULL_MONTH_NAMES_ID,
+  INITIAL_ATTENDANCE_POLICY,
   isIzinLog,
   pad2,
   parseAttendanceMetrics,
+  withVirtualAutoCheckouts,
 } from '../data/clinicData';
 
 interface RiwayatCardsViewProps {
   logs: AttendanceLog[];
+  attendancePolicy?: AttendancePolicy;
   title?: string;
   subtitle?: string;
   onBack?: () => void;
@@ -35,12 +39,13 @@ interface HistoryCardItem {
   id: string;
   dateTs: number;
   dateLabel: string;
-  status: 'Hadir' | 'Terlambat' | 'Izin';
+  status: 'Hadir' | 'Terlambat' | 'Izin' | 'Otomatis Pulang';
   masukTime: string;
   pulangTime: string;
   durationMinutes: number;
   note?: string;
   shift?: string;
+  autoPulang?: boolean;
 }
 
 function formatDotTime(ts: number): string {
@@ -103,21 +108,32 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
       items.push(card);
       openByDay.set(dayKey, card);
     } else if (log.k === 'Pulang') {
+      const isAuto = log.m === 'Otomatis' || /Otomatis pulang/i.test(log.st || '');
       const openCard = openByDay.get(dayKey);
       if (openCard && openCard.pulangTime === '--:--') {
         openCard.pulangTime = formatDotTime(ts);
         openCard.durationMinutes = Math.max(0, Math.floor((ts - openCard.dateTs) / 60000));
+        if (isAuto) {
+          openCard.autoPulang = true;
+          openCard.status = 'Otomatis Pulang';
+          openCard.note = log.st;
+        }
         openByDay.delete(dayKey);
       } else {
         // Also check the immediately previous open card from yesterday (night shift)
         const openEntries = Array.from(openByDay.entries());
         const latestOpen = openEntries[openEntries.length - 1];
-        if (latestOpen && ts - latestOpen[1].dateTs < 20 * 60 * 60 * 1000) {
+        if (latestOpen && (isAuto || ts - latestOpen[1].dateTs < 20 * 60 * 60 * 1000)) {
           latestOpen[1].pulangTime = formatDotTime(ts);
           latestOpen[1].durationMinutes = Math.max(
             0,
             Math.floor((ts - latestOpen[1].dateTs) / 60000)
           );
+          if (isAuto) {
+            latestOpen[1].autoPulang = true;
+            latestOpen[1].status = 'Otomatis Pulang';
+            latestOpen[1].note = log.st;
+          }
           openByDay.delete(latestOpen[0]);
         } else {
           items.push({
@@ -141,6 +157,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
 
 export function RiwayatCardsView({
   logs,
+  attendancePolicy = INITIAL_ATTENDANCE_POLICY,
   title = 'Riwayat Absensi',
   subtitle,
   onBack,
@@ -151,24 +168,32 @@ export function RiwayatCardsView({
   const [appliedMonth, setAppliedMonth] = useState<number>(now.getMonth());
   const [appliedYear, setAppliedYear] = useState<number>(now.getFullYear());
 
+  const effectiveLogs = useMemo(
+    () =>
+      attendancePolicy.autoCheckoutEnabled
+        ? withVirtualAutoCheckouts(logs, attendancePolicy)
+        : logs,
+    [logs, attendancePolicy]
+  );
+
   const yearOptions = useMemo(() => {
     const years = new Set<number>([now.getFullYear(), now.getFullYear() - 1]);
-    for (const log of logs) {
+    for (const log of effectiveLogs) {
       if (log.ts) {
         years.add(new Date(log.ts).getFullYear());
       }
     }
     return Array.from(years).sort((a, b) => b - a);
-  }, [logs, now]);
+  }, [effectiveLogs, now]);
 
   const filteredCards = useMemo(() => {
-    const matchingLogs = logs.filter((log) => {
+    const matchingLogs = effectiveLogs.filter((log) => {
       if (!log.ts) return false;
       const d = new Date(log.ts);
       return d.getMonth() === appliedMonth && d.getFullYear() === appliedYear;
     });
     return buildGroupedCards(matchingLogs);
-  }, [logs, appliedMonth, appliedYear]);
+  }, [effectiveLogs, appliedMonth, appliedYear]);
 
   const handleApplyFilter = () => {
     setAppliedMonth(draftMonth);
@@ -303,7 +328,7 @@ export function RiwayatCardsView({
         <div className="space-y-3.5">
           {filteredCards.map((item) => {
             const accentBorder =
-              item.status === 'Terlambat'
+              item.status === 'Terlambat' || item.status === 'Otomatis Pulang'
                 ? '#ef4444'
                 : item.status === 'Izin'
                   ? '#d97706'
@@ -311,15 +336,19 @@ export function RiwayatCardsView({
             const pillBg =
               item.status === 'Terlambat'
                 ? '#ffedd5'
-                : item.status === 'Izin'
-                  ? '#fef3c7'
-                  : '#dcfce7';
+                : item.status === 'Otomatis Pulang'
+                  ? '#fee2e2'
+                  : item.status === 'Izin'
+                    ? '#fef3c7'
+                    : '#dcfce7';
             const pillText =
               item.status === 'Terlambat'
                 ? '#c2410c'
-                : item.status === 'Izin'
-                  ? '#92400e'
-                  : '#15803d';
+                : item.status === 'Otomatis Pulang'
+                  ? '#b91c1c'
+                  : item.status === 'Izin'
+                    ? '#92400e'
+                    : '#15803d';
 
             return (
               <article
@@ -404,6 +433,14 @@ export function RiwayatCardsView({
                       </div>
                     </div>
                   </div>
+                  {item.autoPulang && item.note && (
+                    <div
+                      className="text-[11px] leading-relaxed px-2.5 py-1.5 rounded-lg"
+                      style={{ backgroundColor: '#fef2f2', color: '#991b1b' }}
+                    >
+                      {item.note}
+                    </div>
+                  )}
                 </div>
               </article>
             );

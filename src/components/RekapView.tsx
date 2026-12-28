@@ -3,6 +3,8 @@ import { Calendar, Download, FileSpreadsheet, Search, Trash2 } from 'lucide-reac
 import {
   AttendanceKind,
   AttendanceLog,
+  AttendancePolicy,
+  INITIAL_ATTENDANCE_POLICY,
   StaffMember,
   buildBisyarahSummary,
   calculateLogDeduction,
@@ -16,17 +18,24 @@ import {
   isIzinLog,
   isWarningStatus,
   parseAttendanceMetrics,
+  withVirtualAutoCheckouts,
 } from '../data/clinicData';
 
 interface RekapViewProps {
   logs: AttendanceLog[];
   staff: StaffMember[];
+  attendancePolicy?: AttendancePolicy;
   onClearLogs: () => Promise<void>;
 }
 
 type RekapTab = 'bisyarah' | 'log';
 
-export function RekapView({ logs, staff, onClearLogs }: RekapViewProps) {
+export function RekapView({
+  logs,
+  staff,
+  attendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  onClearLogs,
+}: RekapViewProps) {
   const [subTab, setSubTab] = useState<RekapTab>('bisyarah');
   const [query, setQuery] = useState('');
   const [monthFilter, setMonthFilter] = useState<string>('Semua');
@@ -48,25 +57,33 @@ export function RekapView({ logs, staff, onClearLogs }: RekapViewProps) {
     return () => window.clearTimeout(timer);
   }, [downloadMsg]);
 
+  const effectiveLogs = useMemo(
+    () =>
+      attendancePolicy.autoCheckoutEnabled
+        ? withVirtualAutoCheckouts(logs, attendancePolicy)
+        : logs,
+    [logs, attendancePolicy]
+  );
+
   const monthOptions = useMemo(() => {
     const keys = new Set<string>();
-    for (const l of logs) {
+    for (const l of effectiveLogs) {
       const k = getLogMonthKey(l);
       if (k) keys.add(k);
     }
     return Array.from(keys).sort().reverse();
-  }, [logs]);
+  }, [effectiveLogs]);
 
   const periodLogs = useMemo(() => {
-    if (monthFilter === 'Semua') return logs;
-    return logs.filter((l) => getLogMonthKey(l) === monthFilter);
-  }, [logs, monthFilter]);
+    if (monthFilter === 'Semua') return effectiveLogs;
+    return effectiveLogs.filter((l) => getLogMonthKey(l) === monthFilter);
+  }, [effectiveLogs, monthFilter]);
 
   const periodLabel = monthFilter === 'Semua' ? 'Semua Periode' : formatMonthKeyId(monthFilter);
 
   const payrollAll = useMemo(
-    () => buildBisyarahSummary(periodLogs, staff),
-    [periodLogs, staff]
+    () => buildBisyarahSummary(periodLogs, staff, attendancePolicy),
+    [periodLogs, staff, attendancePolicy]
   );
 
   const payrollTotals = useMemo(() => {
@@ -193,7 +210,7 @@ export function RekapView({ logs, staff, onClearLogs }: RekapViewProps) {
           <button
             type="button"
             onClick={() => {
-              exportLogsToExcel(periodLogs, staff, periodLabel);
+              exportLogsToExcel(periodLogs, staff, periodLabel, attendancePolicy);
               setDownloadMsg(
                 periodLogs.length > 0
                   ? `File Excel rekap bisyarah berhasil diunduh (${periodLabel}).`
