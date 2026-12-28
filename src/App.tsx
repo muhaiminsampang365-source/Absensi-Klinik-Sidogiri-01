@@ -21,6 +21,35 @@ import {
   ReadOnlyJadwalView,
 } from './components/PersonalExtrasViews';
 import { TarifKendaraanCard } from './components/TarifKendaraanCard';
+import { JadwalPiketView } from './components/JadwalPiketView';
+import { PengaturanView } from './components/PengaturanView';
+import { DigitalFalakView } from './components/DigitalFalakView';
+import { PengumumanView } from './components/PengumumanView';
+import { BukberView } from './components/BukberView';
+import { UsulanView } from './components/UsulanView';
+import {
+  StaffPhoneMap,
+  loadStoredStaffPhones,
+  saveStoredStaffPhones,
+} from './data/jadwalPiketData';
+import {
+  AnnouncementItem,
+  AuthPasswordMap,
+  BukberInfo,
+  BukberRsvp,
+  SuggestionItem,
+  loadStoredAnnouncements,
+  loadStoredAuthPasswords,
+  loadStoredBukberInfo,
+  loadStoredBukberRsvps,
+  loadStoredSuggestions,
+  saveStoredAnnouncements,
+  saveStoredAuthPasswords,
+  saveStoredBukberInfo,
+  saveStoredBukberRsvps,
+  saveStoredSuggestions,
+  verifyUserPassword,
+} from './data/communityData';
 import {
   AttendanceKind,
   AttendanceLog,
@@ -79,19 +108,27 @@ import {
 import {
   addAttendanceLog,
   clearAllAttendanceLogs,
+  deleteAnnouncement,
   deleteLocationPoint,
   deleteStaffMember,
   fetchLatestLogForStaff,
+  saveAnnouncement,
   saveAttendancePolicy,
+  saveBukberInfo,
+  saveBukberRsvp,
   saveDaySchedule,
   saveLocationPoint,
   saveLocationSettings,
   saveServiceInfo,
   saveStaffLocations,
   saveStaffMember,
+  saveStaffPhone,
+  saveSuggestion,
+  saveUserPasswordHash,
   seedInitialScheduleToFirestore,
   seedInitialStaffToFirestore,
   subscribeAttendanceLogs,
+  subscribeCommunityData,
   subscribeLocationSettings,
   subscribeMultiLocations,
   subscribeSchedule,
@@ -141,6 +178,24 @@ export default function App() {
   );
   const [attendancePolicy, setAttendancePolicy] = useState<AttendancePolicy>(() =>
     loadStoredAttendancePolicy()
+  );
+  const [staffPhones, setStaffPhones] = useState<StaffPhoneMap>(() =>
+    loadStoredStaffPhones()
+  );
+  const [authPasswords, setAuthPasswords] = useState<AuthPasswordMap>(() =>
+    loadStoredAuthPasswords()
+  );
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() =>
+    loadStoredAnnouncements()
+  );
+  const [bukberInfo, setBukberInfo] = useState<BukberInfo>(() =>
+    loadStoredBukberInfo()
+  );
+  const [bukberRsvps, setBukberRsvps] = useState<BukberRsvp[]>(() =>
+    loadStoredBukberRsvps()
+  );
+  const [suggestions, setSuggestions] = useState<SuggestionItem[]>(() =>
+    loadStoredSuggestions()
   );
 
   const [me, setMe] = useState<StaffMember | null>(() => {
@@ -317,13 +372,44 @@ export default function App() {
   useEffect(() => {
     if (!dbReady) return;
     const unsubscribe = subscribeMultiLocations(
-      ({ points, staffLocations: assignments, attendancePolicy: remotePolicy }) => {
+      ({ points, staffLocations: assignments, attendancePolicy: remotePolicy, staffPhones: remotePhones }) => {
         setLocationPoints(points);
         saveStoredLocationPoints(points);
         setStaffLocations(assignments);
         saveStoredStaffLocations(assignments);
         setAttendancePolicy(remotePolicy);
         saveStoredAttendancePolicy(remotePolicy);
+        setStaffPhones(remotePhones);
+        saveStoredStaffPhones(remotePhones);
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+    return unsubscribe;
+  }, [dbReady]);
+
+  // Realtime sync: Kata sandi hash, Pengumuman, Bukber Ramadhan, dan Usulan & Kritikan
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubscribe = subscribeCommunityData(
+      ({
+        authPasswords: remotePwds,
+        announcements: remoteAnn,
+        bukberInfo: remoteBukber,
+        bukberRsvps: remoteRsvps,
+        suggestions: remoteSuggestions,
+      }) => {
+        setAuthPasswords(remotePwds);
+        saveStoredAuthPasswords(remotePwds);
+        setAnnouncements(remoteAnn);
+        saveStoredAnnouncements(remoteAnn);
+        setBukberInfo(remoteBukber);
+        saveStoredBukberInfo(remoteBukber);
+        setBukberRsvps(remoteRsvps);
+        saveStoredBukberRsvps(remoteRsvps);
+        setSuggestions(remoteSuggestions);
+        saveStoredSuggestions(remoteSuggestions);
       },
       (friendlyMessage) => {
         setSyncError(friendlyMessage);
@@ -381,13 +467,14 @@ export default function App() {
     [logs]
   );
 
-  const handleLogin = (rawUser: string, password: string): boolean => {
+  const handleLogin = async (rawUser: string, password: string): Promise<boolean> => {
     const found = findStaffByLogin(rawUser);
     if (!found) return false;
 
-    const requiresPassword = isAdmin(found);
-    if (requiresPassword && password !== rawUser) {
-      return false;
+    const requiresPassword = isAdmin(found) || Boolean(authPasswords[found.uid]);
+    if (requiresPassword) {
+      const ok = await verifyUserPassword(found.uid, password, authPasswords);
+      if (!ok) return false;
     }
 
     setLogs([]);
@@ -638,6 +725,98 @@ export default function App() {
     }
   };
 
+  const handleSaveStaffPhone = async (
+    member: StaffMember,
+    rawPhone: string
+  ): Promise<void> => {
+    try {
+      const normalized = await saveStaffPhone(member, rawPhone, me);
+      setStaffPhones((prev) => {
+        const next: StaffPhoneMap = { ...prev };
+        if (normalized) {
+          next[member.uid] = normalized;
+        } else {
+          delete next[member.uid];
+        }
+        saveStoredStaffPhones(next);
+        return next;
+      });
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan nomor WA staf ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
+  const handleSavePasswordHash = async (passwordHash: string): Promise<void> => {
+    if (!me) return;
+    await saveUserPasswordHash(me, passwordHash);
+    setAuthPasswords((prev) => {
+      const next = { ...prev, [me.uid]: passwordHash };
+      saveStoredAuthPasswords(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
+  const handleSaveAnnouncement = async (item: AnnouncementItem): Promise<void> => {
+    await saveAnnouncement(item, me);
+    setAnnouncements((prev) => {
+      const next = [item, ...prev.filter((a) => a.id !== item.id)].sort((a, b) => {
+        if (a.priority !== b.priority) return a.priority === 'penting' ? -1 : 1;
+        return b.createdAt - a.createdAt;
+      });
+      saveStoredAnnouncements(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
+  const handleDeleteAnnouncement = async (id: string): Promise<void> => {
+    await deleteAnnouncement(id, me);
+    setAnnouncements((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      saveStoredAnnouncements(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
+  const handleSaveBukberInfo = async (info: BukberInfo): Promise<void> => {
+    await saveBukberInfo(info, me);
+    setBukberInfo(info);
+    saveStoredBukberInfo(info);
+    setSyncError(null);
+  };
+
+  const handleSaveBukberRsvp = async (rsvp: BukberRsvp): Promise<void> => {
+    await saveBukberRsvp(rsvp, me);
+    setBukberRsvps((prev) => {
+      const next = [rsvp, ...prev.filter((r) => r.uid !== rsvp.uid)].sort(
+        (a, b) => b.updatedAt - a.updatedAt
+      );
+      saveStoredBukberRsvps(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
+  const handleSaveSuggestion = async (item: SuggestionItem): Promise<void> => {
+    await saveSuggestion(item, me);
+    setSuggestions((prev) => {
+      const next = [item, ...prev.filter((s) => s.id !== item.id)].sort(
+        (a, b) => b.createdAt - a.createdAt
+      );
+      saveStoredSuggestions(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
   const handleSeedSchedule = async (): Promise<void> => {
     try {
       await seedInitialScheduleToFirestore(me);
@@ -685,6 +864,19 @@ export default function App() {
       }
     }
 
+    const current = new Date();
+    const formattedTime = formatLogTime(current);
+    const fullTimeLabel = `${formatFullDateId(current)} pukul ${formatClock(current)} WIB`;
+    const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
+    const hasOpenCheckIn = isActiveOpenCheckIn(lastMine, current.getTime());
+
+    if (kind === 'Pulang' && !hasOpenCheckIn) {
+      return {
+        text: 'Tidak bisa absen Pulang sebelum absen Masuk terlebih dahulu. Silakan tekan tombol Masuk terlebih dahulu.',
+        isWarning: true,
+      };
+    }
+
     if (
       (kind === 'Masuk' || kind === 'Pulang') &&
       !isAdmin(me) &&
@@ -710,12 +902,6 @@ export default function App() {
       }
     }
 
-    const current = new Date();
-    const formattedTime = formatLogTime(current);
-    const fullTimeLabel = `${formatFullDateId(current)} pukul ${formatClock(current)} WIB`;
-    const lastMine = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
-    const hasOpenCheckIn = isActiveOpenCheckIn(lastMine, current.getTime());
-
     let autoClosedNote = '';
     if (
       kind === 'Masuk' &&
@@ -728,11 +914,12 @@ export default function App() {
           referenceTs: current.getTime(),
         });
         await addAttendanceLog(autoLog, me);
+        const penaltyEligible = Boolean(lastMine.sh && isDeductionShift(lastMine.sh));
         const penaltyLabel = formatLateMinutes(attendancePolicy.noCheckoutPenaltyMinutes);
         autoClosedNote = ` Catatan: absen pulang otomatis tercatat untuk ${lastMine.w}${
-          attendancePolicy.noCheckoutPenaltyMinutes > 0
+          penaltyEligible && attendancePolicy.noCheckoutPenaltyMinutes > 0
             ? ` (potong ${penaltyLabel}).`
-            : '.'
+            : ' (tidak mengurangi bisyarah).'
         }`;
       } catch {
         // Non-blocking fallback: virtual auto-checkout will still apply in reports
@@ -992,6 +1179,22 @@ export default function App() {
       }
     }
 
+    const hasOpenCheckIn = isActiveOpenCheckIn(latestLog, current.getTime());
+
+    if (kind === 'Pulang' && !hasOpenCheckIn) {
+      return {
+        ok: false,
+        kind,
+        staff: staffMember,
+        checkInTs: current.getTime(),
+        durationMinutes: 0,
+        statusText: '',
+        message:
+          'Tidak bisa absen Pulang sebelum absen Masuk terlebih dahulu. Silakan tekan tombol Masuk terlebih dahulu.',
+        isWarning: true,
+      };
+    }
+
     if (
       (kind === 'Masuk' || kind === 'Pulang') &&
       !isGpsExemptUser(staffMember, attendancePolicy) &&
@@ -1022,8 +1225,6 @@ export default function App() {
       }
     }
 
-    const hasOpenCheckIn = isActiveOpenCheckIn(latestLog, current.getTime());
-
     let kioskAutoNote = '';
     if (
       kind === 'Masuk' &&
@@ -1041,9 +1242,12 @@ export default function App() {
           saveStoredLogs(next);
           return next;
         });
+        const penaltyEligible = Boolean(latestLog.sh && isDeductionShift(latestLog.sh));
         const penaltyLabel = formatLateMinutes(attendancePolicy.noCheckoutPenaltyMinutes);
         kioskAutoNote = ` (Otomatis pulang ${latestLog.w}${
-          attendancePolicy.noCheckoutPenaltyMinutes > 0 ? ` · potong ${penaltyLabel}` : ''
+          penaltyEligible && attendancePolicy.noCheckoutPenaltyMinutes > 0
+            ? ` · potong ${penaltyLabel}`
+            : ' · tidak mengurangi bisyarah'
         })`;
       } catch {
         // non-blocking fallback
@@ -1403,6 +1607,7 @@ export default function App() {
         <LoginModal
           now={now}
           dbReady={dbReady}
+          authPasswords={authPasswords}
           onAdminLogin={handleLogin}
           onBiometricLogin={handleBiometricLogin}
           onKeepSession={handleKeepSession}
@@ -1425,7 +1630,7 @@ export default function App() {
               dashboardRoute === 'staff' ||
               dashboardRoute === 'lokasi' ||
               dashboardRoute === 'absen' ||
-              (userIsAdmin && dashboardRoute === 'jadwal')
+              (userIsAdmin && (dashboardRoute === 'jadwal' || dashboardRoute === 'piket'))
                 ? 'max-w-5xl'
                 : 'max-w-lg'
             }`}
@@ -1520,6 +1725,7 @@ export default function App() {
                 now={now}
                 myLogs={myLogs}
                 serviceInfo={serviceInfo}
+                latestAnnouncement={announcements[0] ?? null}
                 isDark={isDark}
                 onToggleTheme={() => setIsDark((prev) => !prev)}
                 onNavigate={handleNavigate}
@@ -1614,6 +1820,51 @@ export default function App() {
               />
             )}
 
+            {dashboardRoute === 'pengaturan' && (
+              <PengaturanView
+                me={me}
+                authPasswords={authPasswords}
+                isDark={isDark}
+                onToggleTheme={() => setIsDark((prev) => !prev)}
+                onSavePasswordHash={handleSavePasswordHash}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'falak' && (
+              <DigitalFalakView now={now} onBack={() => handleNavigate('home')} />
+            )}
+
+            {dashboardRoute === 'pengumuman' && (
+              <PengumumanView
+                me={me}
+                announcements={announcements}
+                onSaveAnnouncement={handleSaveAnnouncement}
+                onDeleteAnnouncement={handleDeleteAnnouncement}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'bukber' && (
+              <BukberView
+                me={me}
+                info={bukberInfo}
+                rsvps={bukberRsvps}
+                onSaveInfo={handleSaveBukberInfo}
+                onSaveRsvp={handleSaveBukberRsvp}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'usulan' && (
+              <UsulanView
+                me={me}
+                suggestions={suggestions}
+                onSaveSuggestion={handleSaveSuggestion}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
             {dashboardRoute === 'jadwal' &&
               (userIsAdmin ? (
                 <JadwalPoliView
@@ -1631,6 +1882,18 @@ export default function App() {
                   onBack={() => handleNavigate('home')}
                 />
               ))}
+
+            {dashboardRoute === 'piket' && (
+              <JadwalPiketView
+                me={me}
+                now={now}
+                logs={userIsAdmin ? logs : myLogs}
+                staff={staff}
+                staffPhones={staffPhones}
+                onSavePhone={handleSaveStaffPhone}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
 
             {userIsAdmin && dashboardRoute === 'staff' && (
               <StaffView

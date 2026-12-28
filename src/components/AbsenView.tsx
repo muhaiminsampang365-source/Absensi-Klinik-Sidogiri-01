@@ -208,7 +208,11 @@ export function AbsenView({
   ]);
 
   const handleAbsenClick = () => {
-    const effectiveKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : kind;
+    const effectiveKind: AttendanceKind = hasActiveCheckIn
+      ? 'Pulang'
+      : kind === 'Pulang'
+        ? 'Masuk'
+        : kind;
     runAttendanceCheck(effectiveKind, fixedShift ?? shiftSel);
   };
 
@@ -222,7 +226,11 @@ export function AbsenView({
         setFeedback({ text: auth.message, isWarning: true });
         return;
       }
-      const effectiveKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : kind;
+      const effectiveKind: AttendanceKind = hasActiveCheckIn
+        ? 'Pulang'
+        : kind === 'Pulang'
+          ? 'Masuk'
+          : kind;
       runAttendanceCheck(effectiveKind, fixedShift ?? shiftSel);
     } finally {
       setBioBusy(false);
@@ -391,8 +399,14 @@ export function AbsenView({
             </span>
             <div className="grid grid-cols-3 gap-2.5">
               {(['Masuk', 'Pulang', 'Izin'] as const).map((item) => {
-                const locked = (item === 'Masuk' || item === 'Izin') && hasActiveCheckIn;
-                const active = hasActiveCheckIn ? item === 'Pulang' : kind === item;
+                const locked =
+                  item === 'Pulang' ? !hasActiveCheckIn : hasActiveCheckIn;
+                const effectiveSelectedKind = hasActiveCheckIn
+                  ? 'Pulang'
+                  : kind === 'Pulang'
+                    ? 'Masuk'
+                    : kind;
+                const active = effectiveSelectedKind === item;
                 return (
                   <button
                     key={item}
@@ -421,11 +435,15 @@ export function AbsenView({
                 );
               })}
             </div>
-            {hasActiveCheckIn && activeCheckIn && (
+            {hasActiveCheckIn && activeCheckIn ? (
               <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
                 Tombol <strong>Masuk</strong> terkunci karena Anda sudah tercatat masuk sejak{' '}
                 <span className="tabular-nums font-medium">{activeCheckIn.w}</span>. Silakan tekan{' '}
                 <strong>Pulang</strong> saat jam kerja selesai.
+              </p>
+            ) : (
+              <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+                Tombol <strong>Pulang</strong> terkunci — Anda tidak bisa absen Pulang sebelum absen <strong>Masuk</strong> terlebih dahulu.
               </p>
             )}
           </div>

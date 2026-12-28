@@ -547,7 +547,7 @@ export function LokasiRadiusView({
                 Otomatis Pulang &amp; Potongan Jam Piket (Jika Tidak Absen Pulang)
               </div>
               <p className="mt-0.5 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
-                Jika ada absen <strong>Masuk</strong> namun staf lupa absen <strong>Pulang</strong>, sistem otomatis mencatat <strong>Pulang</strong> dan memotong kewajiban jam piket sesuai angka di bawah (default 60 menit / 1 jam).
+                Jika ada absen <strong>Masuk</strong> namun staf lupa absen <strong>Pulang</strong>, sistem otomatis mencatat <strong>Pulang</strong>. Potongan jam piket (default 60 menit / 1 jam) <strong>hanya berlaku bagi staf yang dipotong bisyarahnya</strong> (staf non-potong tidak terpengaruh).
               </p>
             </div>
             <input

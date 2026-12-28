@@ -3,16 +3,23 @@ import {
   Banknote,
   Bell,
   Calendar,
+  CalendarCheck,
   ChevronRight,
   Clock,
+  Compass,
   FileText,
   Fingerprint,
   MapPin,
+  Megaphone,
+  MessageSquarePlus,
   Moon,
+  Settings,
   Sun,
   Users,
+  UtensilsCrossed,
   ClipboardCheck,
 } from 'lucide-react';
+import { AnnouncementItem, formatShortDateTimeId } from '../data/communityData';
 import {
   AttendanceLog,
   ClinicServiceInfo,
@@ -29,18 +36,25 @@ export type DashboardRoute =
   | 'absen'
   | 'riwayat'
   | 'jadwal'
+  | 'piket'
   | 'tarif'
   | 'bisyarah'
   | 'profil'
   | 'staff'
   | 'rekap'
-  | 'lokasi';
+  | 'lokasi'
+  | 'pengaturan'
+  | 'falak'
+  | 'pengumuman'
+  | 'bukber'
+  | 'usulan';
 
 interface MobileDashboardHomeProps {
   me: StaffMember;
   now: Date;
   myLogs: AttendanceLog[];
   serviceInfo: ClinicServiceInfo;
+  latestAnnouncement?: AnnouncementItem | null;
   isDark: boolean;
   onToggleTheme: () => void;
   onNavigate: (route: DashboardRoute) => void;
@@ -62,6 +76,7 @@ export function MobileDashboardHome({
   now,
   myLogs,
   serviceInfo,
+  latestAnnouncement,
   isDark,
   onToggleTheme,
   onNavigate,
@@ -140,11 +155,19 @@ export function MobileDashboardHome({
         },
         {
           key: 'jadwal',
-          label: 'Jadwal',
+          label: 'Jadwal Poli',
           bg: '#dcfce7',
           color: '#16a34a',
           icon: Calendar,
           onClick: () => onNavigate('jadwal'),
+        },
+        {
+          key: 'piket',
+          label: 'Jadwal Piket',
+          bg: '#e0e7ff',
+          color: '#4338ca',
+          icon: CalendarCheck,
+          onClick: () => onNavigate('piket'),
         },
         {
           key: 'bisyarah',
@@ -161,6 +184,46 @@ export function MobileDashboardHome({
           color: '#dc2626',
           icon: Ambulance,
           onClick: () => onNavigate('tarif'),
+        },
+        {
+          key: 'pengumuman',
+          label: 'Pengumuman',
+          bg: '#fef3c7',
+          color: '#b45309',
+          icon: Megaphone,
+          onClick: () => onNavigate('pengumuman'),
+        },
+        {
+          key: 'falak',
+          label: 'Digital Falak',
+          bg: '#e0f2fe',
+          color: '#0369a1',
+          icon: Compass,
+          onClick: () => onNavigate('falak'),
+        },
+        {
+          key: 'bukber',
+          label: 'Bukber Ramadhan',
+          bg: '#dcfce7',
+          color: '#15803d',
+          icon: UtensilsCrossed,
+          onClick: () => onNavigate('bukber'),
+        },
+        {
+          key: 'usulan',
+          label: 'Usulan & Kritikan',
+          bg: '#ede9fe',
+          color: '#6d28d9',
+          icon: MessageSquarePlus,
+          onClick: () => onNavigate('usulan'),
+        },
+        {
+          key: 'pengaturan',
+          label: 'Pengaturan',
+          bg: '#f1f5f9',
+          color: '#334155',
+          icon: Settings,
+          onClick: () => onNavigate('pengaturan'),
         },
         {
           key: 'profil',
@@ -190,11 +253,51 @@ export function MobileDashboardHome({
         },
         {
           key: 'jadwal',
-          label: 'Jadwal',
+          label: 'Jadwal Poli',
           bg: '#dcfce7',
           color: '#16a34a',
           icon: Calendar,
           onClick: () => onNavigate('jadwal'),
+        },
+        {
+          key: 'piket',
+          label: 'Jadwal Piket',
+          bg: '#e0e7ff',
+          color: '#4338ca',
+          icon: CalendarCheck,
+          onClick: () => onNavigate('piket'),
+        },
+        {
+          key: 'pengumuman',
+          label: 'Pengumuman',
+          bg: '#fef3c7',
+          color: '#b45309',
+          icon: Megaphone,
+          onClick: () => onNavigate('pengumuman'),
+        },
+        {
+          key: 'falak',
+          label: 'Digital Falak',
+          bg: '#e0f2fe',
+          color: '#0369a1',
+          icon: Compass,
+          onClick: () => onNavigate('falak'),
+        },
+        {
+          key: 'bukber',
+          label: 'Bukber Ramadhan',
+          bg: '#dcfce7',
+          color: '#15803d',
+          icon: UtensilsCrossed,
+          onClick: () => onNavigate('bukber'),
+        },
+        {
+          key: 'usulan',
+          label: 'Usulan & Kritikan',
+          bg: '#ede9fe',
+          color: '#6d28d9',
+          icon: MessageSquarePlus,
+          onClick: () => onNavigate('usulan'),
         },
         {
           key: 'tarif',
@@ -205,10 +308,18 @@ export function MobileDashboardHome({
           onClick: () => onNavigate('tarif'),
         },
         {
+          key: 'pengaturan',
+          label: 'Pengaturan',
+          bg: '#f1f5f9',
+          color: '#334155',
+          icon: Settings,
+          onClick: () => onNavigate('pengaturan'),
+        },
+        {
           key: 'profil',
           label: 'Sidik Jari',
-          bg: '#e0f2fe',
-          color: '#0284c7',
+          bg: '#fce7f3',
+          color: '#be185d',
           icon: Fingerprint,
           onClick: () => onNavigate('profil'),
         },
@@ -266,8 +377,8 @@ export function MobileDashboardHome({
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('jadwal')}
-            aria-label="Info klinik"
+            onClick={() => onNavigate('pengumuman')}
+            aria-label="Pengumuman"
             className="relative h-10 w-10 rounded-full border flex items-center justify-center cursor-pointer shadow-sm"
             style={{
               backgroundColor: 'var(--ks-card)',
@@ -354,7 +465,7 @@ export function MobileDashboardHome({
           </h2>
           <button
             type="button"
-            onClick={() => onNavigate('jadwal')}
+            onClick={() => onNavigate('pengumuman')}
             className="text-xs font-semibold cursor-pointer"
             style={{ color: isDark ? 'var(--ks-gold-soft)' : '#1b4e5f' }}
           >
@@ -364,25 +475,28 @@ export function MobileDashboardHome({
 
         <button
           type="button"
-          onClick={() => onNavigate('jadwal')}
+          onClick={() => onNavigate(latestAnnouncement ? 'pengumuman' : 'jadwal')}
           className="w-full text-left rounded-2xl border p-4 shadow-sm transition-transform active:scale-[0.99] cursor-pointer"
           style={{
             backgroundColor: 'var(--ks-card)',
             borderColor: 'var(--ks-line)',
             borderLeftWidth: '5px',
-            borderLeftColor: '#3b82f6',
+            borderLeftColor: latestAnnouncement?.priority === 'penting' ? '#dc2626' : '#3b82f6',
             boxShadow: '0 4px 14px rgba(15, 31, 22, 0.05)',
           }}
         >
           <div className="text-sm sm:text-base font-bold" style={{ color: 'var(--ks-ink)' }}>
-            {serviceInfo.judul}
+            {latestAnnouncement ? latestAnnouncement.title : serviceInfo.judul}
           </div>
           <p className="mt-1 text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
-            {serviceInfo.layanan}
-            {serviceInfo.catatan ? ` · ${serviceInfo.catatan}` : ''}
+            {latestAnnouncement
+              ? latestAnnouncement.body
+              : `${serviceInfo.layanan}${serviceInfo.catatan ? ` · ${serviceInfo.catatan}` : ''}`}
           </p>
           <div className="mt-2.5 text-[11px] tabular-nums" style={{ color: 'var(--ks-mut)' }}>
-            {formatDateId(now)}
+            {latestAnnouncement
+              ? `${latestAnnouncement.authorName} · ${formatShortDateTimeId(latestAnnouncement.createdAt)}`
+              : formatDateId(now)}
           </div>
         </button>
       </div>

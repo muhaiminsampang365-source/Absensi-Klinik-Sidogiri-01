@@ -37,11 +37,25 @@ import {
   ShiftKey,
   StaffLocationMap,
   StaffMember,
+  ensureRequiredAdmins,
   isAdmin,
   normalizeAttendancePolicy,
   normalizeLocationPoint,
   normalizeLocationSettings,
 } from './data/clinicData';
+import {
+  DEFAULT_STAFF_PHONES,
+  StaffPhoneMap,
+  normalizeWaPhone,
+} from './data/jadwalPiketData';
+import {
+  AnnouncementItem,
+  AuthPasswordMap,
+  BukberInfo,
+  BukberRsvp,
+  DEFAULT_BUKBER_INFO,
+  SuggestionItem,
+} from './data/communityData';
 
 const firebaseConfig = {
   apiKey: "AIzaSyBjKb0_Jkdp4V3f2JBbBtSnKFtrVWTMkI4",
@@ -69,6 +83,12 @@ export const LOCATION_SETTINGS_DOC_ID = 'location_settings';
 export const ATTENDANCE_POLICY_DOC_ID = 'attendance_policy';
 export const LOCATION_POINT_PREFIX = 'loc_point_';
 export const LOCATION_ASSIGN_PREFIX = 'loc_assign_';
+export const WA_PHONE_PREFIX = 'wa_phone_';
+export const AUTH_PWD_PREFIX = 'auth_pwd_';
+export const ANNOUNCEMENT_PREFIX = 'pengumuman_';
+export const BUKBER_INFO_DOC_ID = 'bukber_info';
+export const BUKBER_RSVP_PREFIX = 'bukber_rsvp_';
+export const SUGGESTION_PREFIX = 'usulan_';
 
 export enum OperationType {
   CREATE = 'create',
@@ -442,8 +462,10 @@ export function subscribeStaff(
         onStaff([], true);
         return;
       }
-      const items = snapshot.docs.map((d, idx) =>
-        mapDocToStaff(d.id, d.data() as Record<string, unknown>, idx)
+      const items = ensureRequiredAdmins(
+        snapshot.docs.map((d, idx) =>
+          mapDocToStaff(d.id, d.data() as Record<string, unknown>, idx)
+        )
       );
       items.sort((a, b) => (a.order ?? a.id) - (b.order ?? b.id));
       onStaff(items, false);
@@ -742,6 +764,7 @@ export interface MultiLocationSnapshot {
   points: LocationPoint[];
   staffLocations: StaffLocationMap;
   attendancePolicy: AttendancePolicy;
+  staffPhones: StaffPhoneMap;
 }
 
 export function subscribeMultiLocations(
@@ -755,6 +778,7 @@ export function subscribeMultiLocations(
       const pointMap = new Map<string, LocationPoint>();
       const deletedIds = new Set<string>();
       const staffLocations: StaffLocationMap = {};
+      const staffPhones: StaffPhoneMap = { ...DEFAULT_STAFF_PHONES };
       let attendancePolicy: AttendancePolicy = {
         autoCheckoutEnabled: INITIAL_ATTENDANCE_POLICY.autoCheckoutEnabled,
         noCheckoutPenaltyMinutes: INITIAL_ATTENDANCE_POLICY.noCheckoutPenaltyMinutes,
@@ -764,6 +788,15 @@ export function subscribeMultiLocations(
       for (const docSnap of snap.docs) {
         const docId = docSnap.id;
         const data = docSnap.data() as Record<string, unknown>;
+
+        if (docId.startsWith(WA_PHONE_PREFIX)) {
+          const uid = docId.slice(WA_PHONE_PREFIX.length);
+          if (uid && data.layanan === 'wa_phone' && typeof data.alamat === 'string') {
+            const norm = normalizeWaPhone(data.alamat);
+            if (norm) staffPhones[uid] = norm;
+          }
+          continue;
+        }
 
         if (docId === ATTENDANCE_POLICY_DOC_ID) {
           let parsedObj: Partial<AttendancePolicy> = {};
@@ -851,7 +884,7 @@ export function subscribeMultiLocations(
         return a.name.localeCompare(b.name, 'id');
       });
 
-      onData({ points, staffLocations, attendancePolicy });
+      onData({ points, staffLocations, attendancePolicy, staffPhones });
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, COLLECTIONS.clinicInfo);
@@ -1023,3 +1056,369 @@ export async function saveAttendancePolicy(
     throw new Error(formatFirebaseUserMessage(error));
   }
 }
+
+export async function saveStaffPhone(
+  member: StaffMember,
+  rawPhone: string,
+  activeUser?: StaffMember | null
+): Promise<string> {
+  const safeUid = sanitizeDocKey(member.uid);
+  if (!safeUid) {
+    throw new Error('ID Personalia staf tidak valid.');
+  }
+  const normalized = normalizeWaPhone(rawPhone);
+  const docId = `${WA_PHONE_PREFIX}${safeUid}`;
+  const payload = {
+    judul: member.n.slice(0, 80),
+    layanan: 'wa_phone',
+    alamat: normalized.slice(0, 300),
+    catatan: `WA ${safeUid}`.slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+    return normalized;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${docId}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export interface CommunityDataSnapshot {
+  authPasswords: AuthPasswordMap;
+  announcements: AnnouncementItem[];
+  bukberInfo: BukberInfo;
+  bukberRsvps: BukberRsvp[];
+  suggestions: SuggestionItem[];
+}
+
+export function subscribeCommunityData(
+  onData: (data: CommunityDataSnapshot) => void,
+  onError: (friendlyMessage: string) => void
+): Unsubscribe {
+  const ref = collection(db, COLLECTIONS.clinicInfo);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      const authPasswords: AuthPasswordMap = {};
+      const announcements: AnnouncementItem[] = [];
+      const bukberRsvps: BukberRsvp[] = [];
+      const suggestions: SuggestionItem[] = [];
+      let bukberInfo: BukberInfo = { ...DEFAULT_BUKBER_INFO };
+
+      for (const docSnap of snap.docs) {
+        const docId = docSnap.id;
+        const data = docSnap.data() as Record<string, unknown>;
+
+        if (docId.startsWith(AUTH_PWD_PREFIX)) {
+          const uid = docId.slice(AUTH_PWD_PREFIX.length);
+          if (uid && data.layanan === 'auth_pwd' && typeof data.alamat === 'string' && data.alamat.trim()) {
+            authPasswords[uid] = data.alamat.trim();
+          }
+          continue;
+        }
+
+        if (docId.startsWith(ANNOUNCEMENT_PREFIX)) {
+          if (data.layanan !== 'pengumuman') continue;
+          const id = docId.slice(ANNOUNCEMENT_PREFIX.length);
+          let meta: { p?: string; ts?: number; a?: string; u?: string } = {};
+          if (typeof data.catatan === 'string' && data.catatan.trim()) {
+            try {
+              meta = JSON.parse(data.catatan);
+            } catch {
+              meta = {};
+            }
+          }
+          announcements.push({
+            id,
+            title: typeof data.judul === 'string' ? data.judul : 'Pengumuman',
+            body: typeof data.alamat === 'string' ? data.alamat : '',
+            priority: meta.p === 'penting' ? 'penting' : 'normal',
+            authorName: meta.a ?? 'Admin',
+            authorUid: meta.u ?? '',
+            createdAt: typeof meta.ts === 'number' ? meta.ts : 0,
+          });
+          continue;
+        }
+
+        if (docId === BUKBER_INFO_DOC_ID && data.layanan === 'bukber_info') {
+          let main: { d?: string; t?: string; l?: string } = {};
+          let extra: { n?: string; ts?: number; by?: string } = {};
+          if (typeof data.alamat === 'string' && data.alamat.trim()) {
+            try {
+              main = JSON.parse(data.alamat);
+            } catch {
+              main = {};
+            }
+          }
+          if (typeof data.catatan === 'string' && data.catatan.trim()) {
+            try {
+              extra = JSON.parse(data.catatan);
+            } catch {
+              extra = {};
+            }
+          }
+          bukberInfo = {
+            title: typeof data.judul === 'string' && data.judul.trim() ? data.judul : DEFAULT_BUKBER_INFO.title,
+            dateLabel: main.d ?? DEFAULT_BUKBER_INFO.dateLabel,
+            timeLabel: main.t ?? DEFAULT_BUKBER_INFO.timeLabel,
+            location: main.l ?? DEFAULT_BUKBER_INFO.location,
+            note: extra.n ?? DEFAULT_BUKBER_INFO.note,
+            updatedAt: typeof extra.ts === 'number' ? extra.ts : 0,
+            updatedBy: extra.by ?? 'Admin',
+          };
+          continue;
+        }
+
+        if (docId.startsWith(BUKBER_RSVP_PREFIX) && data.layanan === 'bukber_rsvp') {
+          const uid = docId.slice(BUKBER_RSVP_PREFIX.length);
+          let main: { s?: string; g?: number; r?: string } = {};
+          let extra: { n?: string; ts?: number } = {};
+          if (typeof data.alamat === 'string' && data.alamat.trim()) {
+            try {
+              main = JSON.parse(data.alamat);
+            } catch {
+              main = {};
+            }
+          }
+          if (typeof data.catatan === 'string' && data.catatan.trim()) {
+            try {
+              extra = JSON.parse(data.catatan);
+            } catch {
+              extra = {};
+            }
+          }
+          bukberRsvps.push({
+            uid,
+            name: typeof data.judul === 'string' ? data.judul : uid,
+            role: main.r ?? 'Staf',
+            status: main.s === 'tidak_hadir' ? 'tidak_hadir' : 'hadir',
+            guests: typeof main.g === 'number' && main.g >= 1 ? main.g : 1,
+            note: extra.n ?? '',
+            updatedAt: typeof extra.ts === 'number' ? extra.ts : 0,
+          });
+          continue;
+        }
+
+        if (docId.startsWith(SUGGESTION_PREFIX) && data.layanan === 'usulan') {
+          const id = docId.slice(SUGGESTION_PREFIX.length);
+          let meta: {
+            u?: string;
+            n?: string;
+            r?: string;
+            c?: string;
+            an?: boolean;
+            st?: string;
+            rp?: string;
+            ts?: number;
+          } = {};
+          if (typeof data.catatan === 'string' && data.catatan.trim()) {
+            try {
+              meta = JSON.parse(data.catatan);
+            } catch {
+              meta = {};
+            }
+          }
+          const category =
+            meta.c === 'Kritikan' || meta.c === 'Apresiasi' ? meta.c : 'Usulan';
+          const status =
+            meta.st === 'dibaca' || meta.st === 'ditindaklanjuti' ? meta.st : 'baru';
+          suggestions.push({
+            id,
+            uid: meta.u ?? '',
+            name: meta.n ?? 'Staf',
+            role: meta.r ?? 'Staf',
+            category,
+            message: typeof data.alamat === 'string' ? data.alamat : '',
+            anonymous: Boolean(meta.an),
+            status,
+            reply: meta.rp ?? undefined,
+            createdAt: typeof meta.ts === 'number' ? meta.ts : 0,
+          });
+        }
+      }
+
+      announcements.sort((a, b) => {
+        if (a.priority !== b.priority) return a.priority === 'penting' ? -1 : 1;
+        return b.createdAt - a.createdAt;
+      });
+      bukberRsvps.sort((a, b) => b.updatedAt - a.updatedAt);
+      suggestions.sort((a, b) => b.createdAt - a.createdAt);
+
+      onData({ authPasswords, announcements, bukberInfo, bukberRsvps, suggestions });
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, COLLECTIONS.clinicInfo);
+      onError(formatFirebaseUserMessage(error));
+    }
+  );
+}
+
+export async function saveUserPasswordHash(
+  member: StaffMember,
+  passwordHash: string
+): Promise<void> {
+  const safeUid = sanitizeDocKey(member.uid);
+  if (!safeUid) throw new Error('ID Personalia tidak valid.');
+  const docId = `${AUTH_PWD_PREFIX}${safeUid}`;
+  const payload = {
+    judul: `Sandi ${member.n}`.slice(0, 80),
+    layanan: 'auth_pwd',
+    alamat: passwordHash.slice(0, 300),
+    catatan: new Date().toISOString().slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, member);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function saveAnnouncement(
+  item: AnnouncementItem,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const safeId = sanitizeDocKey(item.id) || `ann_${Date.now()}`;
+  const docId = `${ANNOUNCEMENT_PREFIX}${safeId}`;
+  const payload = {
+    judul: item.title.trim().slice(0, 80) || 'Pengumuman',
+    layanan: 'pengumuman',
+    alamat: item.body.trim().slice(0, 300),
+    catatan: JSON.stringify({
+      p: item.priority,
+      ts: item.createdAt,
+      a: item.authorName.slice(0, 40),
+      u: item.authorUid.slice(0, 20),
+    }).slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, activeUser);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function deleteAnnouncement(
+  id: string,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const safeId = sanitizeDocKey(id);
+  if (!safeId) return;
+  const docId = `${ANNOUNCEMENT_PREFIX}${safeId}`;
+  const payload = {
+    judul: 'Pengumuman dihapus',
+    layanan: 'pengumuman_deleted',
+    alamat: '',
+    catatan: new Date().toISOString().slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, activeUser);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function saveBukberInfo(
+  info: BukberInfo,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const payload = {
+    judul: info.title.trim().slice(0, 80) || DEFAULT_BUKBER_INFO.title,
+    layanan: 'bukber_info',
+    alamat: JSON.stringify({
+      d: info.dateLabel.trim().slice(0, 80),
+      t: info.timeLabel.trim().slice(0, 60),
+      l: info.location.trim().slice(0, 110),
+    }).slice(0, 300),
+    catatan: JSON.stringify({
+      n: info.note.trim().slice(0, 280),
+      ts: info.updatedAt,
+      by: info.updatedBy.slice(0, 40),
+    }).slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, BUKBER_INFO_DOC_ID), payload);
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${BUKBER_INFO_DOC_ID}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function saveBukberRsvp(
+  rsvp: BukberRsvp,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const safeUid = sanitizeDocKey(rsvp.uid);
+  if (!safeUid) throw new Error('ID Personalia tidak valid.');
+  const docId = `${BUKBER_RSVP_PREFIX}${safeUid}`;
+  const payload = {
+    judul: rsvp.name.trim().slice(0, 80),
+    layanan: 'bukber_rsvp',
+    alamat: JSON.stringify({
+      s: rsvp.status,
+      g: Math.max(1, Math.min(10, Math.round(rsvp.guests || 1))),
+      r: rsvp.role.slice(0, 40),
+    }).slice(0, 300),
+    catatan: JSON.stringify({
+      n: rsvp.note.trim().slice(0, 300),
+      ts: rsvp.updatedAt,
+    }).slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, activeUser);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function saveSuggestion(
+  item: SuggestionItem,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const safeId = sanitizeDocKey(item.id) || `usl_${Date.now()}`;
+  const docId = `${SUGGESTION_PREFIX}${safeId}`;
+  const displayName = item.anonymous ? 'Anonim' : item.name;
+  const payload = {
+    judul: `${item.category} · ${displayName}`.slice(0, 80),
+    layanan: 'usulan',
+    alamat: item.message.trim().slice(0, 300),
+    catatan: JSON.stringify({
+      u: item.uid.slice(0, 20),
+      n: item.name.slice(0, 40),
+      r: item.role.slice(0, 30),
+      c: item.category,
+      an: item.anonymous,
+      st: item.status,
+      rp: item.reply ? item.reply.trim().slice(0, 160) : undefined,
+      ts: item.createdAt,
+    }).slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, activeUser);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+

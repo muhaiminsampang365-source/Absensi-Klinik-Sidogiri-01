@@ -149,7 +149,7 @@ export const INITIAL_LOCATION_POINTS: LocationPoint[] = [
 
 export const SHIFT_OPEN_MAX_AGE_MS = 57600000; // 16 jam
 
-export const ADMIN_UIDS: readonly string[] = ['14380768', '14380788'];
+export const ADMIN_UIDS: readonly string[] = ['14380768', '14380760', '14380788'];
 export const LOGIN_ALIAS: Record<string, string> = {
   '14381218': '14380788',
 };
@@ -248,6 +248,7 @@ const RAW_USERS: ReadonlyArray<readonly [string, string, string]> = [
   ['dr. Ery Ardiana', 'Dokter Umum', '14410477'],
   ['Indah Wijayanti Amd.Keb', 'Bidan', '14410478'],
   ['Muhaimin', 'Admin', '14380768'],
+  ['Muhammad Infaqih', 'Admin', '14380760'],
   ['M. Hatta Hamid S.Kep., Ns', 'Kabag Klinik Sidogiri', '14380788'],
 ];
 
@@ -305,7 +306,7 @@ export const BISYARAH_BY_UID: Record<string, number> = {
   '14421343': 100000, // Apt Yusril Dwi R.S. Farm
 };
 
-function normalizePersonName(name: string): string {
+export function normalizePersonName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
@@ -736,7 +737,9 @@ export function buildAutoCheckoutLog(
   const penaltyMin = Math.max(0, Math.round(policy.noCheckoutPenaltyMinutes));
   const requiredHours = openMasuk.sh && SHIFTS[openMasuk.sh] ? SHIFTS[openMasuk.sh].h : 8;
   const requiredMin = requiredHours * 60;
-  const effectiveDurationMin = Math.max(0, requiredMin - penaltyMin);
+  const eligibleForDeduction = Boolean(openMasuk.sh && isDeductionShift(openMasuk.sh));
+  const appliedPenaltyMin = eligibleForDeduction ? penaltyMin : 0;
+  const effectiveDurationMin = Math.max(0, requiredMin - appliedPenaltyMin);
 
   let autoTs = masukTs + effectiveDurationMin * 60000;
   if (!isOvernightShift(openMasuk.sh)) {
@@ -757,11 +760,12 @@ export function buildAutoCheckoutLog(
   if (autoTs <= masukTs) autoTs = masukTs + 60000;
 
   const durationText = formatDuration(effectiveDurationMin);
-  const penaltyText = formatLateMinutes(penaltyMin);
-  const statusText =
-    penaltyMin > 0
+  const penaltyText = formatLateMinutes(appliedPenaltyMin);
+  const statusText = eligibleForDeduction
+    ? appliedPenaltyMin > 0
       ? `Otomatis pulang · Tidak absen pulang · Durasi ${durationText} · Kurang ${penaltyText} (potong bisyarah)`
-      : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText}`;
+      : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText}`
+    : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText} (tidak mengurangi bisyarah)`;
 
   return {
     ...(options?.virtualId ? { id: options.virtualId } : {}),
@@ -974,28 +978,51 @@ export function isMobileDevice(): boolean {
   return false;
 }
 
+export function ensureRequiredAdmins(list: StaffMember[]): StaffMember[] {
+  const next = [...list];
+  const existingUids = new Set(next.map((s) => s.uid));
+  const requiredAdmins = INITIAL_STAFF.filter((s) => ADMIN_UIDS.includes(s.uid));
+  let maxId = next.reduce((m, s) => Math.max(m, s.id ?? 0, s.order ?? 0), 0);
+  for (const adm of requiredAdmins) {
+    if (!existingUids.has(adm.uid)) {
+      maxId += 1;
+      next.push({
+        ...adm,
+        id: maxId,
+        order: maxId,
+        isAdmin: true,
+      });
+    }
+  }
+  return next.map((s) =>
+    ADMIN_UIDS.includes(s.uid) ? { ...s, isAdmin: true } : s
+  );
+}
+
 export function loadStoredStaff(): StaffMember[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.staff);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((s: StaffMember, idx: number) => ({
-          ...s,
-          id: typeof s.id === 'number' ? s.id : idx + 1,
-          order: typeof s.order === 'number' ? s.order : idx + 1,
-          isAdmin: typeof s.isAdmin === 'boolean' ? s.isAdmin : ADMIN_UIDS.includes(s.uid),
-          isShift: typeof s.isShift === 'boolean' ? s.isShift : SHIFT_UIDS.includes(s.uid),
-          fixedShift: s.fixedShift ?? FIXED_SHIFTS[s.uid],
-          shiftGroup:
-            s.shiftGroup ??
-            (SHIFT_UIDS.includes(s.uid) && !FIXED_SHIFTS[s.uid]
-              ? PETUGAS_UIDS.includes(s.uid)
-                ? 'petugas'
-                : 'nurse'
-              : undefined),
-          aliasUid: s.aliasUid ?? (s.uid === '14380788' ? '14381218' : undefined),
-        }));
+        return ensureRequiredAdmins(
+          parsed.map((s: StaffMember, idx: number) => ({
+            ...s,
+            id: typeof s.id === 'number' ? s.id : idx + 1,
+            order: typeof s.order === 'number' ? s.order : idx + 1,
+            isAdmin: typeof s.isAdmin === 'boolean' ? s.isAdmin : ADMIN_UIDS.includes(s.uid),
+            isShift: typeof s.isShift === 'boolean' ? s.isShift : SHIFT_UIDS.includes(s.uid),
+            fixedShift: s.fixedShift ?? FIXED_SHIFTS[s.uid],
+            shiftGroup:
+              s.shiftGroup ??
+              (SHIFT_UIDS.includes(s.uid) && !FIXED_SHIFTS[s.uid]
+                ? PETUGAS_UIDS.includes(s.uid)
+                  ? 'petugas'
+                  : 'nurse'
+                : undefined),
+            aliasUid: s.aliasUid ?? (s.uid === '14380788' ? '14381218' : undefined),
+          }))
+        );
       }
     }
   } catch {

@@ -31,6 +31,7 @@ import {
   formatHijriDateId,
   isAdmin,
 } from '../data/clinicData';
+import { AuthPasswordMap } from '../data/communityData';
 
 export interface KioskAttendanceResult {
   ok: boolean;
@@ -48,7 +49,8 @@ export interface KioskAttendanceResult {
 interface LoginModalProps {
   now: Date;
   dbReady: boolean;
-  onAdminLogin: (userInput: string, passwordInput: string) => boolean;
+  authPasswords: AuthPasswordMap;
+  onAdminLogin: (userInput: string, passwordInput: string) => boolean | Promise<boolean>;
   onBiometricLogin: (uid: string) => boolean;
   onKeepSession?: (
     staffMember: StaffMember,
@@ -67,6 +69,7 @@ interface LoginModalProps {
 
 export function LoginModal({
   now,
+  authPasswords,
   onAdminLogin,
   onBiometricLogin,
   findStaffByLogin,
@@ -95,9 +98,10 @@ export function LoginModal({
 
   const trimmedUser = userInput.trim();
   const matchedStaff = trimmedUser.length > 0 ? findStaffByLogin(trimmedUser) : undefined;
-  const requiresPassword = Boolean(matchedStaff && isAdmin(matchedStaff));
+  const hasCustomPwd = Boolean(matchedStaff && authPasswords[matchedStaff.uid]);
+  const requiresPassword = Boolean(matchedStaff && (isAdmin(matchedStaff) || hasCustomPwd));
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isBusy) return;
 
@@ -113,27 +117,31 @@ export function LoginModal({
       return;
     }
 
-    if (isAdmin(found)) {
-      if (!passwordInput.trim()) {
-        setError('Akun Admin / Kabag wajib memasukkan sandi.');
-        return;
-      }
-      const ok = onAdminLogin(trimmedUser, passwordInput.trim());
-      if (!ok) {
-        setError('Username atau sandi Admin / Kabag salah.');
-        return;
-      }
-      setError('');
+    const needsPwd = isAdmin(found) || Boolean(authPasswords[found.uid]);
+    if (needsPwd && !passwordInput.trim()) {
+      setError(
+        isAdmin(found)
+          ? 'Akun Admin / Kabag wajib memasukkan sandi.'
+          : 'Akun ini dilindungi kata sandi. Masukkan sandi Anda.'
+      );
       return;
     }
 
-    // Regular staff: login by ID Personalia straight to Beranda Dashboard (NO auto-attendance!)
-    const ok = onAdminLogin(trimmedUser, '');
-    if (!ok) {
-      setError('Gagal masuk. Periksa kembali ID Personalia Anda.');
-      return;
+    setIsBusy(true);
+    try {
+      const ok = await onAdminLogin(trimmedUser, passwordInput.trim());
+      if (!ok) {
+        setError(
+          needsPwd
+            ? 'ID Personalia atau kata sandi salah.'
+            : 'Gagal masuk. Periksa kembali ID Personalia Anda.'
+        );
+        return;
+      }
+      setError('');
+    } finally {
+      setIsBusy(false);
     }
-    setError('');
   };
 
   const handleBiometricScanLogin = async () => {
@@ -269,7 +277,7 @@ export function LoginModal({
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
             <div>
               <label
                 htmlFor="login-user"
@@ -298,7 +306,7 @@ export function LoginModal({
                     const next = e.target.value;
                     setUserInput(next);
                     const nextStaff = findStaffByLogin(next.trim());
-                    if (!(nextStaff && isAdmin(nextStaff)) && passwordInput) {
+                    if (!(nextStaff && (isAdmin(nextStaff) || authPasswords[nextStaff.uid])) && passwordInput) {
                       setPasswordInput('');
                     }
                     if (error) setError('');
@@ -328,7 +336,9 @@ export function LoginModal({
                   className="block text-xs font-semibold mb-1.5"
                   style={{ color: '#143f4d' }}
                 >
-                  Sandi Admin / Kabag
+                  {matchedStaff && isAdmin(matchedStaff)
+                    ? 'Sandi Admin / Kabag'
+                    : 'Kata Sandi Akun'}
                 </label>
                 <div
                   className="flex items-center rounded-2xl border bg-[#f6fbf9] overflow-hidden focus-within:ring-2 focus-within:ring-[#1b4e5f]/35"
