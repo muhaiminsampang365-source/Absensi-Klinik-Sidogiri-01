@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 
-export type TabKey = 'a' | 'j' | 's' | 'r';
+export type TabKey = 'a' | 'j' | 's' | 'r' | 'l';
 export type AttendanceKind = 'Masuk' | 'Pulang' | 'Izin';
 export type ShiftGroup = 'nurse' | 'petugas';
 
@@ -71,13 +71,37 @@ export interface ClinicServiceInfo {
 
 export const LOGO_SRC = '/assets/logo-klinik-sidogiri.jpg';
 
+export interface LocationSettings {
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  maxAccuracyMeters: number;
+  enabled: boolean;
+  allowDesktopNoGps: boolean;
+}
+
+export interface LocationPoint {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  active: boolean;
+}
+
+export type StaffLocationMap = Record<string, string[]>;
+
 export const STORAGE_KEYS = {
   staff: 'ks_staff',
   logs: 'ks_logs',
   schedule: 'ks_schedule',
   serviceInfo: 'ks_service_info',
+  locationSettings: 'ks_location_settings',
+  locationPoints: 'ks_location_points',
+  staffLocations: 'ks_staff_locations',
   session: 'ks_me',
   theme: 'ks_theme',
+  biometricCreds: 'ks_biometric_creds',
 } as const;
 
 export const CLINIC_LOCATION = {
@@ -86,6 +110,26 @@ export const CLINIC_LOCATION = {
   radiusMeters: 150,
   maxAccuracyMeters: 200,
 } as const;
+
+export const INITIAL_LOCATION_SETTINGS: LocationSettings = {
+  lat: CLINIC_LOCATION.lat,
+  lng: CLINIC_LOCATION.lng,
+  radiusMeters: CLINIC_LOCATION.radiusMeters,
+  maxAccuracyMeters: CLINIC_LOCATION.maxAccuracyMeters,
+  enabled: false,
+  allowDesktopNoGps: true,
+};
+
+export const INITIAL_LOCATION_POINTS: LocationPoint[] = [
+  {
+    id: 'utama',
+    name: 'Klinik Pratama Sidogiri',
+    lat: CLINIC_LOCATION.lat,
+    lng: CLINIC_LOCATION.lng,
+    radiusMeters: CLINIC_LOCATION.radiusMeters,
+    active: true,
+  },
+];
 
 export const SHIFT_OPEN_MAX_AGE_MS = 57600000; // 16 jam
 
@@ -855,6 +899,207 @@ export function loadStoredServiceInfo(): ClinicServiceInfo {
   } catch {
     return INITIAL_SERVICE_INFO;
   }
+}
+
+export function normalizeLocationSettings(raw: unknown): LocationSettings {
+  if (!raw || typeof raw !== 'object') return INITIAL_LOCATION_SETTINGS;
+  const obj = raw as Partial<LocationSettings>;
+  const lat = Number(obj.lat);
+  const lng = Number(obj.lng);
+  const radius = Number(obj.radiusMeters);
+  const maxAcc = Number(obj.maxAccuracyMeters);
+  return {
+    lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : CLINIC_LOCATION.lat,
+    lng: Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : CLINIC_LOCATION.lng,
+    radiusMeters:
+      Number.isFinite(radius) && radius >= 10 && radius <= 50000
+        ? Math.round(radius)
+        : CLINIC_LOCATION.radiusMeters,
+    maxAccuracyMeters:
+      Number.isFinite(maxAcc) && maxAcc >= 20 && maxAcc <= 5000
+        ? Math.round(maxAcc)
+        : CLINIC_LOCATION.maxAccuracyMeters,
+    enabled: Boolean(obj.enabled),
+    allowDesktopNoGps:
+      typeof obj.allowDesktopNoGps === 'boolean' ? obj.allowDesktopNoGps : true,
+  };
+}
+
+export function loadStoredLocationSettings(): LocationSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.locationSettings);
+    if (!raw) return INITIAL_LOCATION_SETTINGS;
+    return normalizeLocationSettings(JSON.parse(raw));
+  } catch {
+    return INITIAL_LOCATION_SETTINGS;
+  }
+}
+
+export function saveStoredLocationSettings(settings: LocationSettings): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.locationSettings, JSON.stringify(settings));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function normalizeLocationPoint(id: string, name: string, raw: unknown): LocationPoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<LocationPoint>;
+  const lat = Number(obj.lat);
+  const lng = Number(obj.lng);
+  const radius = Number(obj.radiusMeters);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) return null;
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) return null;
+  const safeRadius =
+    Number.isFinite(radius) && radius >= 10 && radius <= 50000
+      ? Math.round(radius)
+      : CLINIC_LOCATION.radiusMeters;
+  return {
+    id,
+    name: (name || 'Titik Lokasi').trim().slice(0, 80),
+    lat: Number(lat.toFixed(7)),
+    lng: Number(lng.toFixed(7)),
+    radiusMeters: safeRadius,
+    active: obj.active !== false,
+  };
+}
+
+export function loadStoredLocationPoints(): LocationPoint[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.locationPoints);
+    if (!raw) return INITIAL_LOCATION_POINTS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.filter((p): p is LocationPoint => Boolean(p && p.id && p.active !== false));
+    }
+  } catch {
+    // fallback below
+  }
+  return INITIAL_LOCATION_POINTS;
+}
+
+export function saveStoredLocationPoints(points: LocationPoint[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.locationPoints, JSON.stringify(points));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadStoredStaffLocations(): StaffLocationMap {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.staffLocations);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as StaffLocationMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredStaffLocations(map: StaffLocationMap): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.staffLocations, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getAllowedLocationsForStaff(
+  uid: string,
+  points: LocationPoint[],
+  assignments: StaffLocationMap,
+  fallback: LocationSettings
+): LocationPoint[] {
+  const activePoints = points.filter((p) => p.active);
+  const assignedIds = assignments[uid] ?? [];
+  if (assignedIds.length > 0 && activePoints.length > 0) {
+    const allowed = activePoints.filter((p) => assignedIds.includes(p.id));
+    if (allowed.length > 0) return allowed;
+  }
+  if (activePoints.length > 0) return activePoints;
+  return [
+    {
+      id: 'utama',
+      name: 'Klinik Pratama Sidogiri',
+      lat: fallback.lat,
+      lng: fallback.lng,
+      radiusMeters: fallback.radiusMeters,
+      active: true,
+    },
+  ];
+}
+
+export async function checkLocationRadius(
+  cfg: LocationSettings,
+  allowedPoints?: LocationPoint[]
+): Promise<{ ok: true; matchedPoint?: LocationPoint } | { ok: false; message: string }> {
+  if (!cfg.enabled) return { ok: true };
+  if (cfg.allowDesktopNoGps && !isMobileDevice()) return { ok: true };
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return {
+      ok: false,
+      message:
+        'Perangkat ini tidak mendukung GPS/lokasi. Aktifkan lokasi atau hubungi Admin untuk menyesuaikan radius.',
+    };
+  }
+
+  const targets =
+    allowedPoints && allowedPoints.length > 0
+      ? allowedPoints
+      : [
+          {
+            id: 'utama',
+            name: 'Klinik Pratama Sidogiri',
+            lat: cfg.lat,
+            lng: cfg.lng,
+            radiusMeters: cfg.radiusMeters,
+            active: true,
+          },
+        ];
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (accuracy > cfg.maxAccuracyMeters) {
+          resolve({
+            ok: false,
+            message: `Sinyal GPS kurang akurat (±${Math.round(accuracy)} m, maks. ${cfg.maxAccuracyMeters} m). Pindah ke area terbuka lalu coba lagi.`,
+          });
+          return;
+        }
+
+        let nearestPoint = targets[0];
+        let nearestDistance = Infinity;
+        for (const pt of targets) {
+          const d = calculateDistanceMeters(latitude, longitude, pt.lat, pt.lng);
+          if (d <= pt.radiusMeters) {
+            resolve({ ok: true, matchedPoint: pt });
+            return;
+          }
+          if (d < nearestDistance) {
+            nearestDistance = d;
+            nearestPoint = pt;
+          }
+        }
+
+        resolve({
+          ok: false,
+          message: `Anda di luar radius lokasi yang diizinkan. Terdekat: ${nearestPoint.name} (${Math.round(nearestDistance)} m, maks. ${nearestPoint.radiusMeters} m).`,
+        });
+      },
+      (err) => {
+        const msg =
+          err.code === err.PERMISSION_DENIED
+            ? 'Izin lokasi ditolak. Aktifkan izin lokasi di HP/browser karena pembatasan radius sedang aktif.'
+            : 'Gagal membaca lokasi GPS. Pastikan GPS HP aktif lalu coba lagi.';
+        resolve({ ok: false, message: msg });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    );
+  });
 }
 
 export function saveStoredStaff(staff: StaffMember[]): void {

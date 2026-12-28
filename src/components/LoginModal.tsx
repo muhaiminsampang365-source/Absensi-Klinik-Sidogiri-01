@@ -6,11 +6,17 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Fingerprint,
   Lock,
   RefreshCw,
   User,
 } from 'lucide-react';
 import { PWAInstallButton, clearCachesAndReload } from './AppUpdateManager';
+import {
+  BiometricCredentialRecord,
+  authenticateBiometricCredential,
+  loadBiometricCredentials,
+} from '../utils/biometric';
 import {
   AttendanceKind,
   AttendanceLog,
@@ -48,6 +54,11 @@ interface LoginModalProps {
   now: Date;
   dbReady: boolean;
   onAdminLogin: (userInput: string, passwordInput: string) => boolean;
+  onBiometricLogin: (uid: string) => boolean;
+  onKeepSession: (
+    staffMember: StaffMember,
+    feedback?: { text: string; isWarning: boolean }
+  ) => void;
   onStaffKioskSubmit: (
     staffMember: StaffMember,
     kind: AttendanceKind,
@@ -63,6 +74,8 @@ export function LoginModal({
   now,
   dbReady,
   onAdminLogin,
+  onBiometricLogin,
+  onKeepSession,
   onStaffKioskSubmit,
   findStaffByLogin,
   getCachedLatestLog,
@@ -76,6 +89,10 @@ export function LoginModal({
   const [needsShiftPick, setNeedsShiftPick] = useState(false);
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [keepLoggedIn, setKeepLoggedIn] = useState(true);
+  const [biometricCreds, setBiometricCreds] = useState<BiometricCredentialRecord[]>(() =>
+    loadBiometricCredentials()
+  );
   const [remoteLatestLog, setRemoteLatestLog] = useState<{
     uid: string;
     log: AttendanceLog | null;
@@ -83,6 +100,10 @@ export function LoginModal({
   const [lastResult, setLastResult] = useState<KioskAttendanceResult | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setBiometricCreds(loadBiometricCredentials());
+  }, []);
 
   const handleChooseMode = (mode: 'hadir' | 'izin') => {
     if (isBusy) return;
@@ -201,6 +222,13 @@ export function LoginModal({
           setError(result.message);
           return;
         }
+        if (keepLoggedIn) {
+          onKeepSession(found, {
+            text: `✓ ${found.n} — ${result.message}`,
+            isWarning: result.isWarning,
+          });
+          return;
+        }
         setLastResult(result);
         setUserInput('');
         setPasswordInput('');
@@ -235,11 +263,105 @@ export function LoginModal({
         return;
       }
 
+      if (keepLoggedIn) {
+        onKeepSession(found, {
+          text: `✓ ${found.n} — Absen ${targetKind} berhasil. ${result.message}`,
+          isWarning: result.isWarning,
+        });
+        return;
+      }
+
       setLastResult(result);
       setUserInput('');
       setPasswordInput('');
       setNeedsShiftPick(false);
       setRemoteLatestLog(null);
+      setSelectedMode(null);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleBiometricScanLogin = async () => {
+    if (isBusy) return;
+    setError('');
+    setIsBusy(true);
+    try {
+      const authRes = await authenticateBiometricCredential();
+      if (!authRes.ok) {
+        setError(authRes.message);
+        return;
+      }
+
+      const found = findStaffByLogin(authRes.record.uid);
+      if (!found) {
+        setError(
+          `Data staf untuk ID ${authRes.record.uid} tidak ditemukan. Periksa daftar staf terbaru.`
+        );
+        return;
+      }
+
+      // If Admin/Kabag or user hasn't picked a mode, open their dashboard/Absensi directly with persistent session
+      if (isAdmin(found) || selectedMode === null) {
+        const ok = onBiometricLogin(found.uid);
+        if (!ok) {
+          setError('Gagal membuka akun dari sidik jari. Silakan login manual.');
+        }
+        return;
+      }
+
+      // Regular staff with HADIR / IZIN mode already picked: record attendance immediately using their scanned ID
+      const freshLatest = dbReady
+        ? (await fetchLatestLog(found)) ?? getCachedLatestLog(found)
+        : getCachedLatestLog(found);
+
+      if (selectedMode === 'izin') {
+        const result = await onStaffKioskSubmit(found, 'Izin', selectedShift, freshLatest);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        if (keepLoggedIn) {
+          onKeepSession(found, {
+            text: `✓ ${found.n} — ${result.message}`,
+            isWarning: result.isWarning,
+          });
+          return;
+        }
+        setLastResult(result);
+        setSelectedMode(null);
+        return;
+      }
+
+      const isOpen = isActiveOpenCheckIn(freshLatest, Date.now());
+      const targetKind: AttendanceKind = isOpen ? 'Pulang' : 'Masuk';
+      const fixed = getFixedShift(found);
+      let shiftToUse: ShiftKey = fixed ?? selectedShift;
+      if (targetKind === 'Masuk' && isShiftStaff(found) && !fixed) {
+        const auto = detectAutoShift(found);
+        if (!auto) {
+          onKeepSession(found, {
+            text: 'Login sidik jari berhasil. Shift tidak terdeteksi otomatis untuk jam sekarang — pilih shift lalu tekan Absen Sekarang.',
+            isWarning: true,
+          });
+          return;
+        }
+        shiftToUse = auto;
+      }
+
+      const result = await onStaffKioskSubmit(found, targetKind, shiftToUse, freshLatest);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      if (keepLoggedIn) {
+        onKeepSession(found, {
+          text: `✓ ${found.n} — Absen ${targetKind} berhasil. ${result.message}`,
+          isWarning: result.isWarning,
+        });
+        return;
+      }
+      setLastResult(result);
       setSelectedMode(null);
     } finally {
       setIsBusy(false);
@@ -520,10 +642,45 @@ export function LoginModal({
               </div>
             )}
 
+          {selectedMode !== null && !requiresPassword && (
+            <label className="flex items-center justify-center gap-2 text-xs text-[#ffe4e6] cursor-pointer select-none pt-0.5">
+              <input
+                type="checkbox"
+                checked={keepLoggedIn}
+                onChange={(e) => setKeepLoggedIn(e.target.checked)}
+                className="h-4 w-4 accent-[#fef3c7] rounded cursor-pointer"
+              />
+              <span>
+                Tetap masuk di HP ini (absensi selalu terbuka, tidak logout otomatis)
+              </span>
+            </label>
+          )}
+
+          {/* Biometric / Fingerprint Login & Quick Attendance */}
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => void handleBiometricScanLogin()}
+            className="w-full min-h-[52px] px-4 rounded-2xl border border-white/35 bg-white/14 hover:bg-white/22 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-65 shadow-md"
+          >
+            <Fingerprint className="h-5 w-5 text-[#fef3c7] shrink-0" />
+            <span>
+              {isBusy
+                ? 'Memproses sidik jari…'
+                : selectedMode === 'hadir'
+                  ? 'Scan Sidik Jari — Absen Hadir'
+                  : selectedMode === 'izin'
+                    ? 'Scan Sidik Jari — Izin'
+                    : biometricCreds.length > 0
+                      ? `Masuk dengan Sidik Jari / Biometrik (${biometricCreds.length})`
+                      : 'Masuk dengan Sidik Jari / Biometrik'}
+            </span>
+          </button>
+
           <p className="text-center text-xs text-[#ffe4e6] leading-relaxed">
             {selectedMode === null ? (
               <>
-                Pilih <strong className="text-white">Hadir</strong> atau <strong className="text-white">Izin</strong> terlebih dahulu untuk mengetik ID Personalia.
+                Pilih <strong className="text-white">Hadir</strong> atau <strong className="text-white">Izin</strong> untuk mengetik ID Personalia, atau gunakan <strong className="text-white">Sidik Jari / Biometrik</strong>.
               </>
             ) : selectedMode === 'izin' ? (
               <>

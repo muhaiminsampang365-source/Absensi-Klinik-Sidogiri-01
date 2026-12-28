@@ -12,26 +12,33 @@ import { AbsenView } from './components/AbsenView';
 import { JadwalPoliView } from './components/JadwalPoliView';
 import { StaffView } from './components/StaffView';
 import { RekapView } from './components/RekapView';
+import { LokasiRadiusView } from './components/LokasiRadiusView';
 import {
   AttendanceKind,
   AttendanceLog,
   ClinicServiceInfo,
   DaySchedule,
   INITIAL_JADWAL_POLI,
+  INITIAL_LOCATION_SETTINGS,
   INITIAL_SERVICE_INFO,
   INITIAL_STAFF,
   LOGIN_ALIAS,
+  LocationPoint,
+  LocationSettings,
   SHIFTS,
   STORAGE_KEYS,
   ShiftKey,
+  StaffLocationMap,
   StaffMember,
   TabKey,
+  checkLocationRadius,
   formatClock,
   formatDuration,
   formatFullDateId,
   formatLateMinutes,
   formatLogDateOnly,
   formatLogTime,
+  getAllowedLocationsForStaff,
   getFixedShift,
   getShiftDeltaMinutes,
   isActiveOpenCheckIn,
@@ -40,26 +47,38 @@ import {
   isIzinLog,
   isSameLocalDate,
   isShiftStaff,
+  loadStoredLocationPoints,
+  loadStoredLocationSettings,
   loadStoredLogs,
   loadStoredSchedule,
   loadStoredServiceInfo,
   loadStoredStaff,
+  loadStoredStaffLocations,
+  saveStoredLocationPoints,
+  saveStoredLocationSettings,
   saveStoredLogs,
   saveStoredSchedule,
   saveStoredServiceInfo,
   saveStoredStaff,
+  saveStoredStaffLocations,
 } from './data/clinicData';
 import {
   addAttendanceLog,
   clearAllAttendanceLogs,
+  deleteLocationPoint,
   deleteStaffMember,
   fetchLatestLogForStaff,
   saveDaySchedule,
+  saveLocationPoint,
+  saveLocationSettings,
   saveServiceInfo,
+  saveStaffLocations,
   saveStaffMember,
   seedInitialScheduleToFirestore,
   seedInitialStaffToFirestore,
   subscribeAttendanceLogs,
+  subscribeLocationSettings,
+  subscribeMultiLocations,
   subscribeSchedule,
   subscribeServiceInfo,
   subscribeStaff,
@@ -71,6 +90,7 @@ const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [
   { key: 'j', label: 'Jadwal Poli' },
   { key: 's', label: 'Staf' },
   { key: 'r', label: 'Rekap' },
+  { key: 'l', label: 'Lokasi' },
 ];
 
 export default function App() {
@@ -95,6 +115,15 @@ export default function App() {
   const [serviceInfo, setServiceInfo] = useState<ClinicServiceInfo>(() =>
     loadStoredServiceInfo()
   );
+  const [locationSettings, setLocationSettings] = useState<LocationSettings>(() =>
+    loadStoredLocationSettings()
+  );
+  const [locationPoints, setLocationPoints] = useState<LocationPoint[]>(() =>
+    loadStoredLocationPoints()
+  );
+  const [staffLocations, setStaffLocations] = useState<StaffLocationMap>(() =>
+    loadStoredStaffLocations()
+  );
 
   const [logs, setLogs] = useState<AttendanceLog[]>(() => loadStoredLogs());
   const [dbReady, setDbReady] = useState(false);
@@ -105,9 +134,8 @@ export default function App() {
     try {
       const savedUid = localStorage.getItem(STORAGE_KEYS.session);
       if (!savedUid) return null;
-      const found = loadStoredStaff().find((s) => s.uid === savedUid) ?? null;
-      // Regular staff always start on the green Kios Absensi screen; only Admin/Kabag restore dashboard session
-      return found && isAdmin(found) ? found : null;
+      // Restore session for ALL users (staff & Admin/Kabag) so the app never logs out automatically
+      return loadStoredStaff().find((s) => s.uid === savedUid) ?? null;
     } catch {
       return null;
     }
@@ -116,6 +144,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('a');
   const [logsLoadedForUid, setLogsLoadedForUid] = useState<string | null>(null);
   const [autoAbsenPending, setAutoAbsenPending] = useState(false);
+  const [initialAbsenFeedback, setInitialAbsenFeedback] = useState<{
+    text: string;
+    isWarning: boolean;
+  } | null>(null);
 
   const checkAndConnectFirestore = useCallback(async () => {
     setIsCheckingDb(true);
@@ -233,6 +265,42 @@ export default function App() {
     return unsubscribe;
   }, [dbReady]);
 
+  // Realtime sync: Pengaturan Radius & Koordinat Lokasi
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubscribe = subscribeLocationSettings(
+      (remoteSettings) => {
+        if (remoteSettings) {
+          setLocationSettings(remoteSettings);
+          saveStoredLocationSettings(remoteSettings);
+        } else {
+          setLocationSettings(INITIAL_LOCATION_SETTINGS);
+        }
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+    return unsubscribe;
+  }, [dbReady]);
+
+  // Realtime sync: Banyak Titik Lokasi & Penugasan Lokasi per Staf
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubscribe = subscribeMultiLocations(
+      ({ points, staffLocations: assignments }) => {
+        setLocationPoints(points);
+        saveStoredLocationPoints(points);
+        setStaffLocations(assignments);
+        saveStoredStaffLocations(assignments);
+      },
+      (friendlyMessage) => {
+        setSyncError(friendlyMessage);
+      }
+    );
+    return unsubscribe;
+  }, [dbReady]);
+
   // Realtime sync: Rekap Absensi scoped to active user role
   useEffect(() => {
     if (!dbReady || !me) return;
@@ -295,6 +363,7 @@ export default function App() {
     setActiveTab('a');
     setLogsLoadedForUid(null);
     setAutoAbsenPending(!requiresPassword);
+    setInitialAbsenFeedback(null);
     try {
       localStorage.setItem(STORAGE_KEYS.session, found.uid);
     } catch {
@@ -303,11 +372,48 @@ export default function App() {
     return true;
   };
 
+  const handleBiometricLogin = (uid: string): boolean => {
+    const found = findStaffByLogin(uid);
+    if (!found) return false;
+
+    setMe(found);
+    setActiveTab('a');
+    setLogsLoadedForUid(null);
+    setAutoAbsenPending(false);
+    setInitialAbsenFeedback({
+      text: `✓ Login sidik jari berhasil sebagai ${found.n} (ID ${found.uid}). Halaman absensi siap digunakan.`,
+      isWarning: false,
+    });
+    try {
+      localStorage.setItem(STORAGE_KEYS.session, found.uid);
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  };
+
+  const handleKeepSession = (
+    member: StaffMember,
+    feedback?: { text: string; isWarning: boolean }
+  ) => {
+    setMe(member);
+    setActiveTab('a');
+    setLogsLoadedForUid(null);
+    setAutoAbsenPending(false);
+    setInitialAbsenFeedback(feedback ?? null);
+    try {
+      localStorage.setItem(STORAGE_KEYS.session, member.uid);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const handleLogout = () => {
     setMe(null);
     setActiveTab('a');
     setLogsLoadedForUid(null);
     setAutoAbsenPending(false);
+    setInitialAbsenFeedback(null);
     try {
       localStorage.removeItem(STORAGE_KEYS.session);
     } catch {
@@ -373,6 +479,92 @@ export default function App() {
     }
   };
 
+  const handleSaveLocationSettings = async (
+    nextSettings: LocationSettings
+  ): Promise<void> => {
+    try {
+      await saveLocationSettings(nextSettings, me);
+      setLocationSettings(nextSettings);
+      saveStoredLocationSettings(nextSettings);
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan pengaturan lokasi ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
+  const handleSaveLocationPoint = async (point: LocationPoint): Promise<void> => {
+    try {
+      const saved = await saveLocationPoint(point, me);
+      setLocationPoints((prev) => {
+        const next = [...prev.filter((p) => p.id !== saved.id), saved].sort((a, b) => {
+          if (a.id === 'utama' && b.id !== 'utama') return -1;
+          if (b.id === 'utama' && a.id !== 'utama') return 1;
+          return a.name.localeCompare(b.name, 'id');
+        });
+        saveStoredLocationPoints(next);
+        return next;
+      });
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyimpan titik lokasi ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
+  const handleDeleteLocationPoint = async (point: LocationPoint): Promise<void> => {
+    try {
+      await deleteLocationPoint(point, me);
+      setLocationPoints((prev) => {
+        const next = prev.filter((p) => p.id !== point.id);
+        saveStoredLocationPoints(next);
+        return next;
+      });
+      setStaffLocations((prev) => {
+        const next: StaffLocationMap = {};
+        for (const [uid, ids] of Object.entries(prev)) {
+          next[uid] = ids.filter((id) => id !== point.id);
+        }
+        saveStoredStaffLocations(next);
+        return next;
+      });
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menghapus titik lokasi di Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
+  const handleSaveStaffLocations = async (
+    member: StaffMember,
+    locationIds: string[]
+  ): Promise<void> => {
+    try {
+      const fitted = await saveStaffLocations(member, locationIds, me);
+      setStaffLocations((prev) => {
+        const next: StaffLocationMap = { ...prev, [member.uid]: fitted };
+        saveStoredStaffLocations(next);
+        return next;
+      });
+      setSyncError(null);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan lokasi staf ke Firebase.';
+      setSyncError(message);
+      throw err;
+    }
+  };
+
   const handleSeedSchedule = async (): Promise<void> => {
     try {
       await seedInitialScheduleToFirestore(me);
@@ -415,6 +607,22 @@ export default function App() {
           text:
             retry.message ??
             'Server database sedang tidak terjangkau. Periksa koneksi internet lalu coba lagi.',
+          isWarning: true,
+        };
+      }
+    }
+
+    if (kind !== 'Izin' && !isAdmin(me) && locationSettings.enabled) {
+      const allowedPoints = getAllowedLocationsForStaff(
+        me.uid,
+        locationPoints,
+        staffLocations,
+        locationSettings
+      );
+      const locCheck = await checkLocationRadius(locationSettings, allowedPoints);
+      if (!locCheck.ok) {
+        return {
+          text: locCheck.message,
           isWarning: true,
         };
       }
@@ -673,6 +881,28 @@ export default function App() {
           message:
             retry.message ??
             'Server database sedang tidak terjangkau. Periksa koneksi internet lalu coba lagi.',
+          isWarning: true,
+        };
+      }
+    }
+
+    if (kind !== 'Izin' && locationSettings.enabled) {
+      const allowedPoints = getAllowedLocationsForStaff(
+        staffMember.uid,
+        locationPoints,
+        staffLocations,
+        locationSettings
+      );
+      const locCheck = await checkLocationRadius(locationSettings, allowedPoints);
+      if (!locCheck.ok) {
+        return {
+          ok: false,
+          kind,
+          staff: staffMember,
+          checkInTs: current.getTime(),
+          durationMinutes: 0,
+          statusText: '',
+          message: locCheck.message,
           isWarning: true,
         };
       }
@@ -1034,6 +1264,8 @@ export default function App() {
           now={now}
           dbReady={dbReady}
           onAdminLogin={handleLogin}
+          onBiometricLogin={handleBiometricLogin}
+          onKeepSession={handleKeepSession}
           onStaffKioskSubmit={handleStaffKioskSubmit}
           findStaffByLogin={findStaffByLogin}
           getCachedLatestLog={getCachedLatestLog}
@@ -1118,6 +1350,8 @@ export default function App() {
                 myLogs={myLogs}
                 autoAbsenPending={autoAbsenPending}
                 logsLoaded={logsLoadedForUid === me.uid}
+                initialFeedback={initialAbsenFeedback}
+                onInitialFeedbackConsumed={() => setInitialAbsenFeedback(null)}
                 onAutoAbsenHandled={() => setAutoAbsenPending(false)}
                 onLogout={handleLogout}
                 onSubmitAttendance={handleSubmitAttendance}
@@ -1145,6 +1379,18 @@ export default function App() {
             )}
             {userIsAdmin && activeTab === 'r' && (
               <RekapView logs={logs} staff={staff} onClearLogs={handleClearLogs} />
+            )}
+            {userIsAdmin && activeTab === 'l' && (
+              <LokasiRadiusView
+                settings={locationSettings}
+                points={locationPoints}
+                staff={staff}
+                staffLocations={staffLocations}
+                onSaveSettings={handleSaveLocationSettings}
+                onSavePoint={handleSaveLocationPoint}
+                onDeletePoint={handleDeleteLocationPoint}
+                onSaveStaffLocations={handleSaveStaffLocations}
+              />
             )}
           </main>
         </div>

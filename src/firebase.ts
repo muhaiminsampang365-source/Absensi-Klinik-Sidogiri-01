@@ -23,13 +23,20 @@ import {
   ClinicServiceInfo,
   DaySchedule,
   INITIAL_JADWAL_POLI,
+  INITIAL_LOCATION_POINTS,
+  INITIAL_LOCATION_SETTINGS,
   INITIAL_SERVICE_INFO,
   INITIAL_STAFF,
+  LocationPoint,
+  LocationSettings,
   PoliItem,
   ShiftGroup,
   ShiftKey,
+  StaffLocationMap,
   StaffMember,
   isAdmin,
+  normalizeLocationPoint,
+  normalizeLocationSettings,
 } from './data/clinicData';
 
 const firebaseConfig = {
@@ -54,6 +61,9 @@ export const COLLECTIONS = {
 } as const;
 
 export const SERVICE_INFO_DOC_ID = 'service_info';
+export const LOCATION_SETTINGS_DOC_ID = 'location_settings';
+export const LOCATION_POINT_PREFIX = 'loc_point_';
+export const LOCATION_ASSIGN_PREFIX = 'loc_assign_';
 
 export enum OperationType {
   CREATE = 'create',
@@ -648,6 +658,276 @@ export async function saveServiceInfo(
       error,
       OperationType.WRITE,
       `${COLLECTIONS.clinicInfo}/${SERVICE_INFO_DOC_ID}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export function subscribeLocationSettings(
+  onSettings: (settings: LocationSettings | null) => void,
+  onError: (friendlyMessage: string) => void
+): Unsubscribe {
+  const ref = doc(db, COLLECTIONS.clinicInfo, LOCATION_SETTINGS_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onSettings(null);
+        return;
+      }
+      const data = snap.data() as Record<string, unknown>;
+      if (typeof data.alamat === 'string') {
+        try {
+          onSettings(normalizeLocationSettings(JSON.parse(data.alamat)));
+          return;
+        } catch {
+          // fallback below
+        }
+      }
+      onSettings(INITIAL_LOCATION_SETTINGS);
+    },
+    (error) => {
+      handleFirestoreError(
+        error,
+        OperationType.GET,
+        `${COLLECTIONS.clinicInfo}/${LOCATION_SETTINGS_DOC_ID}`
+      );
+      onError(formatFirebaseUserMessage(error));
+    }
+  );
+}
+
+export async function saveLocationSettings(
+  settings: LocationSettings,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const clean = normalizeLocationSettings(settings);
+  const payload = {
+    judul: 'Pengaturan Lokasi',
+    layanan: clean.enabled ? 'aktif' : 'nonaktif',
+    alamat: JSON.stringify(clean).slice(0, 300),
+    catatan: `Lat ${clean.lat}, Lng ${clean.lng}, Radius ${clean.radiusMeters} m (${clean.enabled ? 'Aktif' : 'Nonaktif'})`.slice(
+      0,
+      400
+    ),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, LOCATION_SETTINGS_DOC_ID), payload);
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${LOCATION_SETTINGS_DOC_ID}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+function sanitizeDocKey(raw: string): string {
+  return String(raw)
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 64);
+}
+
+export interface MultiLocationSnapshot {
+  points: LocationPoint[];
+  staffLocations: StaffLocationMap;
+}
+
+export function subscribeMultiLocations(
+  onData: (data: MultiLocationSnapshot) => void,
+  onError: (friendlyMessage: string) => void
+): Unsubscribe {
+  const ref = collection(db, COLLECTIONS.clinicInfo);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      const pointMap = new Map<string, LocationPoint>();
+      const deletedIds = new Set<string>();
+      const staffLocations: StaffLocationMap = {};
+
+      for (const docSnap of snap.docs) {
+        const docId = docSnap.id;
+        const data = docSnap.data() as Record<string, unknown>;
+
+        if (docId.startsWith(LOCATION_POINT_PREFIX)) {
+          const pointId = docId.slice(LOCATION_POINT_PREFIX.length);
+          if (!pointId) continue;
+          if (data.layanan === 'location_point_deleted') {
+            deletedIds.add(pointId);
+            pointMap.delete(pointId);
+            continue;
+          }
+          if (data.layanan === 'location_point' && typeof data.alamat === 'string') {
+            try {
+              const parsed = JSON.parse(data.alamat);
+              const name = typeof data.judul === 'string' ? data.judul : pointId;
+              const normalized = normalizeLocationPoint(pointId, name, parsed);
+              if (normalized && normalized.active) {
+                pointMap.set(pointId, normalized);
+              } else {
+                deletedIds.add(pointId);
+                pointMap.delete(pointId);
+              }
+            } catch {
+              // ignore malformed document
+            }
+          }
+        } else if (docId.startsWith(LOCATION_ASSIGN_PREFIX)) {
+          const uid = docId.slice(LOCATION_ASSIGN_PREFIX.length);
+          if (!uid || data.layanan !== 'location_assignment') continue;
+          const rawAlamat = typeof data.alamat === 'string' ? data.alamat.trim() : '';
+          const ids = rawAlamat
+            ? Array.from(
+                new Set(
+                  rawAlamat
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                )
+              )
+            : [];
+          staffLocations[uid] = ids;
+        }
+      }
+
+      // Preserve initial default clinic point unless explicitly saved or soft-deleted in Firestore
+      for (const initPt of INITIAL_LOCATION_POINTS) {
+        if (!pointMap.has(initPt.id) && !deletedIds.has(initPt.id)) {
+          pointMap.set(initPt.id, initPt);
+        }
+      }
+
+      const points = Array.from(pointMap.values()).sort((a, b) => {
+        if (a.id === 'utama' && b.id !== 'utama') return -1;
+        if (b.id === 'utama' && a.id !== 'utama') return 1;
+        return a.name.localeCompare(b.name, 'id');
+      });
+
+      onData({ points, staffLocations });
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, COLLECTIONS.clinicInfo);
+      onError(formatFirebaseUserMessage(error));
+    }
+  );
+}
+
+export async function saveLocationPoint(
+  point: LocationPoint,
+  activeUser?: StaffMember | null
+): Promise<LocationPoint> {
+  const safeId = sanitizeDocKey(point.id) || `loc_${Date.now()}`;
+  const clean = normalizeLocationPoint(safeId, point.name, point);
+  if (!clean) {
+    throw new Error('Koordinat Latitude atau Longitude tidak valid.');
+  }
+  const docId = `${LOCATION_POINT_PREFIX}${safeId}`;
+  const payload = {
+    judul: clean.name.slice(0, 80),
+    layanan: clean.active ? 'location_point' : 'location_point_deleted',
+    alamat: JSON.stringify({
+      lat: clean.lat,
+      lng: clean.lng,
+      radiusMeters: clean.radiusMeters,
+      active: clean.active,
+    }).slice(0, 300),
+    catatan: `Lat ${clean.lat}, Lng ${clean.lng}, Radius ${clean.radiusMeters} m`.slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+    return clean;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${docId}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function deleteLocationPoint(
+  point: LocationPoint,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const safeId = sanitizeDocKey(point.id);
+  if (!safeId) return;
+  const docId = `${LOCATION_POINT_PREFIX}${safeId}`;
+  const payload = {
+    judul: (point.name || safeId).trim().slice(0, 80),
+    layanan: 'location_point_deleted',
+    alamat: JSON.stringify({
+      lat: point.lat,
+      lng: point.lng,
+      radiusMeters: point.radiusMeters,
+      active: false,
+    }).slice(0, 300),
+    catatan: `Titik lokasi dinonaktifkan/dihapus (${safeId})`.slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${docId}`,
+      activeUser
+    );
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function saveStaffLocations(
+  member: StaffMember,
+  locationIds: string[],
+  activeUser?: StaffMember | null
+): Promise<string[]> {
+  const safeUid = sanitizeDocKey(member.uid);
+  if (!safeUid) {
+    throw new Error('ID personalia staf tidak valid.');
+  }
+  const uniqueIds = Array.from(
+    new Set(locationIds.map((id) => sanitizeDocKey(id)).filter(Boolean))
+  );
+  // Respect clinic_info.alamat <= 300 char rule without cutting an ID mid-token
+  let encoded = '';
+  const fittedIds: string[] = [];
+  for (const id of uniqueIds) {
+    const candidate = encoded ? `${encoded},${id}` : id;
+    if (candidate.length <= 300) {
+      encoded = candidate;
+      fittedIds.push(id);
+    } else {
+      break;
+    }
+  }
+  const docId = `${LOCATION_ASSIGN_PREFIX}${safeUid}`;
+  const payload = {
+    judul: (member.n || member.uid).trim().slice(0, 80),
+    layanan: 'location_assignment',
+    alamat: encoded,
+    catatan:
+      fittedIds.length === 0
+        ? 'Bebas (semua lokasi aktif)'
+        : `${fittedIds.length} lokasi diizinkan`.slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+    return fittedIds;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `${COLLECTIONS.clinicInfo}/${docId}`,
       activeUser
     );
     throw new Error(formatFirebaseUserMessage(error));

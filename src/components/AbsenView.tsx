@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Clock, Lock, LogOut, AlertTriangle } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Fingerprint,
+  Lock,
+  LogOut,
+  Trash2,
+} from 'lucide-react';
 import {
   AttendanceKind,
   AttendanceLog,
@@ -18,6 +26,14 @@ import {
   isShiftStaff,
   isWarningStatus,
 } from '../data/clinicData';
+import {
+  BiometricCredentialRecord,
+  authenticateBiometricCredential,
+  checkBiometricSupport,
+  getBiometricForUid,
+  registerBiometricCredential,
+  removeBiometricForUid,
+} from '../utils/biometric';
 import { TarifKendaraanCard } from './TarifKendaraanCard';
 
 interface FeedbackState {
@@ -31,6 +47,8 @@ interface AbsenViewProps {
   myLogs: AttendanceLog[];
   autoAbsenPending?: boolean;
   logsLoaded?: boolean;
+  initialFeedback?: FeedbackState | null;
+  onInitialFeedbackConsumed?: () => void;
   onAutoAbsenHandled?: () => void;
   onLogout: () => void;
   onSubmitAttendance: (
@@ -45,6 +63,8 @@ export function AbsenView({
   myLogs,
   autoAbsenPending = false,
   logsLoaded = false,
+  initialFeedback = null,
+  onInitialFeedbackConsumed,
   onAutoAbsenHandled,
   onLogout,
   onSubmitAttendance,
@@ -60,12 +80,31 @@ export function AbsenView({
   });
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+  const [bioRecord, setBioRecord] = useState<BiometricCredentialRecord | undefined>(() =>
+    getBiometricForUid(me.uid)
+  );
+  const [bioSupported, setBioSupported] = useState<boolean | null>(null);
+  const [bioHint, setBioHint] = useState<string | null>(null);
+  const [bioBusy, setBioBusy] = useState(false);
+  const [bioFeedback, setBioFeedback] = useState<FeedbackState | null>(null);
   const autoTriggeredRef = useRef(false);
 
   const userIsShift = isShiftStaff(me);
   const fixedShift = getFixedShift(me);
   const shiftOptions = userIsShift && !fixedShift ? getShiftOptionsForUser(me) : [];
   const showShiftPicker = userIsShift && !fixedShift && kind === 'Masuk';
+
+  useEffect(() => {
+    let active = true;
+    void checkBiometricSupport().then((res) => {
+      if (!active) return;
+      setBioSupported(res.available);
+      setBioHint(res.reason ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const fixed = getFixedShift(me);
@@ -78,9 +117,17 @@ export function AbsenView({
     } else {
       setShiftSel('Pagi');
     }
-    setFeedback(null);
+    setBioRecord(getBiometricForUid(me.uid));
+    setBioFeedback(null);
     autoTriggeredRef.current = false;
   }, [me]);
+
+  useEffect(() => {
+    if (initialFeedback) {
+      setFeedback(initialFeedback);
+      onInitialFeedbackConsumed?.();
+    }
+  }, [initialFeedback, onInitialFeedbackConsumed]);
 
   const lastLog = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
   const activeCheckIn = isActiveOpenCheckIn(lastLog) ? lastLog : null;
@@ -152,6 +199,52 @@ export function AbsenView({
     runAttendanceCheck(effectiveKind, fixedShift ?? shiftSel);
   };
 
+  const handleAbsenWithBiometric = async () => {
+    if (isSaving || bioBusy) return;
+    setBioBusy(true);
+    setFeedback(null);
+    try {
+      const auth = await authenticateBiometricCredential(me.uid);
+      if (!auth.ok) {
+        setFeedback({ text: auth.message, isWarning: true });
+        return;
+      }
+      const effectiveKind: AttendanceKind = hasActiveCheckIn ? 'Pulang' : kind;
+      runAttendanceCheck(effectiveKind, fixedShift ?? shiftSel);
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleRegisterBiometric = async () => {
+    if (bioBusy) return;
+    setBioBusy(true);
+    setBioFeedback(null);
+    try {
+      const res = await registerBiometricCredential(me);
+      if (!res.ok) {
+        setBioFeedback({ text: res.message, isWarning: true });
+        return;
+      }
+      setBioRecord(res.record);
+      setBioFeedback({
+        text: `✓ Sidik jari / biometrik berhasil diaktifkan untuk ${me.n} (ID ${me.uid}) di HP ini.`,
+        isWarning: false,
+      });
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const handleRemoveBiometric = () => {
+    removeBiometricForUid(me.uid);
+    setBioRecord(undefined);
+    setBioFeedback({
+      text: 'Sidik jari / biometrik dihapus dari HP ini. Anda tetap bisa absen dengan ID Personalia.',
+      isWarning: false,
+    });
+  };
+
   const recentPersonalLogs = [...myLogs].reverse().slice(0, 6);
 
   return (
@@ -176,7 +269,10 @@ export function AbsenView({
               <span className="font-semibold" style={{ color: 'var(--ks-ink)' }}>
                 {me.n}
               </span>{' '}
-              · {me.r}
+              · {me.r} · ID:{' '}
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--ks-ink)' }}>
+                {me.uid}
+              </span>
               {fixedShift && (
                 <span>
                   {' '}
@@ -195,7 +291,7 @@ export function AbsenView({
             }}
           >
             <LogOut className="h-3.5 w-3.5" />
-            Keluar
+            Keluar / Ganti
           </button>
         </div>
 
@@ -319,19 +415,48 @@ export function AbsenView({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleAbsenClick}
-            disabled={isSaving}
-            className="w-full min-h-[52px] rounded-xl font-semibold text-base text-white transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
-            style={{ backgroundColor: 'var(--ks-accent)' }}
-          >
-            {isSaving
-              ? 'Menyimpan absensi…'
-              : !hasActiveCheckIn && kind === 'Izin'
-                ? 'Catat Izin (Tanpa Jam)'
-                : 'Absen Sekarang'}
-          </button>
+          <div className={bioRecord ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' : ''}>
+            <button
+              type="button"
+              onClick={handleAbsenClick}
+              disabled={isSaving || bioBusy}
+              className="w-full min-h-[52px] rounded-xl font-semibold text-base text-white transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
+              style={{ backgroundColor: 'var(--ks-accent)' }}
+            >
+              {isSaving
+                ? 'Menyimpan absensi…'
+                : !hasActiveCheckIn && kind === 'Izin'
+                  ? 'Catat Izin (Tanpa Jam)'
+                  : 'Absen Sekarang'}
+            </button>
+
+            {bioRecord && (
+              <button
+                type="button"
+                onClick={() => void handleAbsenWithBiometric()}
+                disabled={isSaving || bioBusy}
+                className="w-full min-h-[52px] px-4 rounded-xl border-2 font-semibold text-sm flex items-center justify-center gap-2 transition-colors hover:opacity-90 active:scale-[0.99] disabled:opacity-70 cursor-pointer"
+                style={{
+                  borderColor: 'var(--ks-accent)',
+                  backgroundColor: 'color-mix(in srgb, var(--ks-accent) 10%, transparent)',
+                  color: 'var(--ks-accent)',
+                }}
+              >
+                <Fingerprint className="h-5 w-5 shrink-0" />
+                <span>
+                  {bioBusy
+                    ? 'Memindai jari…'
+                    : !hasActiveCheckIn && kind === 'Izin'
+                      ? 'Izin dgn Sidik Jari'
+                      : 'Absen dgn Sidik Jari'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+            Akun tetap terbuka otomatis di HP ini (tidak logout otomatis). Setiap proses absensi otomatis membaca atas nama <strong>{me.n}</strong> (ID <strong>{me.uid}</strong>).
+          </p>
 
           {feedback && (
             <div
@@ -470,6 +595,95 @@ export function AbsenView({
                 );
               })}
             </ul>
+          )}
+        </div>
+
+        <div
+          className="rounded-2xl border p-5 shadow-sm"
+          style={{
+            backgroundColor: 'var(--ks-card)',
+            borderColor: 'var(--ks-line)',
+          }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: bioRecord
+                    ? 'color-mix(in srgb, var(--ks-ok) 16%, transparent)'
+                    : 'color-mix(in srgb, var(--ks-accent) 12%, transparent)',
+                  color: bioRecord ? 'var(--ks-ok)' : 'var(--ks-accent)',
+                }}
+              >
+                <Fingerprint className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display font-semibold text-lg leading-tight" style={{ color: 'var(--ks-accent)' }}>
+                  Sidik Jari / Biometrik
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+                  {bioRecord
+                    ? `Aktif di HP ini untuk ID ${me.uid}. Gunakan sidik jari untuk login & absen cepat.`
+                    : bioSupported === false
+                      ? bioHint ?? 'Perangkat ini belum mendukung login sidik jari di browser.'
+                      : `Aktifkan agar bisa masuk & absen cepat memakai scan jari / Face ID di HP ini.`}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={bioBusy || bioSupported === false}
+              onClick={() => void handleRegisterBiometric()}
+              className="flex-1 min-w-[160px] min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: 'var(--ks-accent)' }}
+            >
+              <Fingerprint className="h-4 w-4 shrink-0" />
+              {bioBusy
+                ? 'Menunggu scan…'
+                : bioRecord
+                  ? 'Daftarkan Ulang'
+                  : 'Aktifkan Sidik Jari'}
+            </button>
+
+            {bioRecord && (
+              <button
+                type="button"
+                disabled={bioBusy}
+                onClick={handleRemoveBiometric}
+                className="min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  borderColor: 'var(--ks-line)',
+                  color: 'var(--ks-warn)',
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                Hapus
+              </button>
+            )}
+          </div>
+
+          {bioFeedback && (
+            <div
+              role="status"
+              className="mt-3 flex items-start gap-2 rounded-xl p-3 text-xs leading-relaxed"
+              style={{
+                backgroundColor: bioFeedback.isWarning
+                  ? 'color-mix(in srgb, var(--ks-warn) 14%, transparent)'
+                  : 'color-mix(in srgb, var(--ks-ok) 14%, transparent)',
+                color: bioFeedback.isWarning ? 'var(--ks-warn)' : 'var(--ks-ok)',
+              }}
+            >
+              {bioFeedback.isWarning ? (
+                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              )}
+              <span>{bioFeedback.text}</span>
+            </div>
           )}
         </div>
 
