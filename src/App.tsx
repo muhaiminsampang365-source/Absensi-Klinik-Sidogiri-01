@@ -383,7 +383,7 @@ export default function App() {
     setMe(found);
     setDashboardRoute('home');
     setLogsLoadedForUid(null);
-    setAutoAbsenPending(!requiresPassword);
+    setAutoAbsenPending(false);
     setInitialAbsenFeedback(null);
     try {
       localStorage.setItem(STORAGE_KEYS.session, found.uid);
