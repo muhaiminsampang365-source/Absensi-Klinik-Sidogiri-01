@@ -4,12 +4,14 @@ import { DashboardRoute } from './MobileDashboardHome';
 interface BottomNavBarProps {
   activeRoute: DashboardRoute;
   isAdminUser: boolean;
+  showMenuLabels?: boolean;
   onNavigate: (route: DashboardRoute) => void;
 }
 
 export function BottomNavBar({
   activeRoute,
   isAdminUser,
+  showMenuLabels = true,
   onNavigate,
 }: BottomNavBarProps) {
   const isHome = activeRoute === 'home';
@@ -48,12 +50,13 @@ export function BottomNavBar({
           >
             <Home className="h-5 w-5" />
           </span>
-          <span>Beranda</span>
+          {showMenuLabels && <span>Beranda</span>}
         </button>
 
         <button
           type="button"
           onClick={() => onNavigate('riwayat')}
+          aria-label="Riwayat"
           className={navItemClass(isRiwayat)}
           style={{ color: isRiwayat ? '#1b4e5f' : 'var(--ks-mut)' }}
         >
@@ -65,7 +68,7 @@ export function BottomNavBar({
           >
             <FileText className="h-5 w-5" />
           </span>
-          <span>Riwayat</span>
+          {showMenuLabels && <span>Riwayat</span>}
         </button>
 
         {/* Center Floating Absen / Scan Button */}
@@ -90,6 +93,7 @@ export function BottomNavBar({
           <button
             type="button"
             onClick={() => onNavigate('rekap')}
+            aria-label="Rekap"
             className={navItemClass(isRightMid)}
             style={{ color: isRightMid ? '#1b4e5f' : 'var(--ks-mut)' }}
           >
@@ -101,12 +105,13 @@ export function BottomNavBar({
             >
               <Inbox className="h-5 w-5" />
             </span>
-            <span>Rekap</span>
+            {showMenuLabels && <span>Rekap</span>}
           </button>
         ) : (
           <button
             type="button"
             onClick={() => onNavigate('jadwal')}
+            aria-label="Jadwal"
             className={navItemClass(isRightMid)}
             style={{ color: isRightMid ? '#1b4e5f' : 'var(--ks-mut)' }}
           >
@@ -118,13 +123,14 @@ export function BottomNavBar({
             >
               <Calendar className="h-5 w-5" />
             </span>
-            <span>Jadwal</span>
+            {showMenuLabels && <span>Jadwal</span>}
           </button>
         )}
 
         <button
           type="button"
           onClick={() => onNavigate('profil')}
+          aria-label="Profil"
           className={navItemClass(isProfil)}
           style={{ color: isProfil ? '#1b4e5f' : 'var(--ks-mut)' }}
         >
@@ -136,7 +142,7 @@ export function BottomNavBar({
           >
             <User className="h-5 w-5" />
           </span>
-          <span>Profil</span>
+          {showMenuLabels && <span>Profil</span>}
         </button>
       </div>
     </nav>

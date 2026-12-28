@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   CheckCircle2,
   Copy,
   Eye,
@@ -9,11 +10,24 @@ import {
   Fingerprint,
   KeyRound,
   Lock,
+  Minus,
   Moon,
+  Plus,
   RefreshCw,
   Sun,
+  Tag,
   Trash2,
+  Type,
+  Volume2,
+  VolumeX,
+  ZoomIn,
 } from 'lucide-react';
+import {
+  AppPreferences,
+  FONT_OPTIONS,
+  clampScalePercent,
+  playNotificationSound,
+} from '../utils/appPrefs';
 import { StaffMember, isAdmin } from '../data/clinicData';
 import {
   AuthPasswordMap,
@@ -35,7 +49,9 @@ import {
 interface PengaturanViewProps {
   me: StaffMember;
   authPasswords: AuthPasswordMap;
+  prefs: AppPreferences;
   isDark: boolean;
+  onUpdatePrefs: (patch: Partial<AppPreferences>) => void;
   onToggleTheme: () => void;
   onSavePasswordHash: (hash: string) => Promise<void>;
   onBack: () => void;
@@ -44,7 +60,9 @@ interface PengaturanViewProps {
 export function PengaturanView({
   me,
   authPasswords,
+  prefs,
   isDark,
+  onUpdatePrefs,
   onToggleTheme,
   onSavePasswordHash,
   onBack,
@@ -527,6 +545,207 @@ export function PengaturanView({
         )}
       </div>
 
+      {/* Ukuran Tampilan, Jenis Huruf & Label Menu */}
+      <div
+        className="rounded-2xl border p-4 shadow-sm space-y-4"
+        style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
+      >
+        {/* Zoom / Scale */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-sm" style={{ color: 'var(--ks-ink)' }}>
+              <ZoomIn className="h-4 w-4" style={{ color: '#1b4e5f' }} />
+              Ukuran Tampilan Aplikasi
+            </div>
+            <span
+              className="px-2 py-0.5 rounded-lg text-xs font-bold tabular-nums"
+              style={{ backgroundColor: 'rgba(27,78,95,0.12)', color: '#1b4e5f' }}
+            >
+              {prefs.scalePercent}%
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Perkecil tampilan"
+              onClick={() =>
+                onUpdatePrefs({ scalePercent: clampScalePercent(prefs.scalePercent - 5) })
+              }
+              className="h-9 w-9 rounded-xl border flex items-center justify-center cursor-pointer shrink-0"
+              style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <input
+              type="range"
+              min={85}
+              max={125}
+              step={5}
+              value={prefs.scalePercent}
+              onChange={(e) =>
+                onUpdatePrefs({ scalePercent: clampScalePercent(Number(e.target.value)) })
+              }
+              aria-label="Skala tampilan aplikasi"
+              className="flex-1 accent-[#1b4e5f]"
+            />
+            <button
+              type="button"
+              aria-label="Perbesar tampilan"
+              onClick={() =>
+                onUpdatePrefs({ scalePercent: clampScalePercent(prefs.scalePercent + 5) })
+              }
+              className="h-9 w-9 rounded-xl border flex items-center justify-center cursor-pointer shrink-0"
+              style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+          {prefs.scalePercent !== 100 && (
+            <button
+              type="button"
+              onClick={() => onUpdatePrefs({ scalePercent: 100 })}
+              className="text-xs font-semibold underline cursor-pointer"
+              style={{ color: '#1b4e5f' }}
+            >
+              Kembalikan ke ukuran normal (100%)
+            </button>
+          )}
+        </div>
+
+        {/* Font selector */}
+        <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--ks-line)' }}>
+          <div className="flex items-center gap-2 font-bold text-sm" style={{ color: 'var(--ks-ink)' }}>
+            <Type className="h-4 w-4" style={{ color: '#1b4e5f' }} />
+            Jenis Huruf (Font)
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {FONT_OPTIONS.map((opt) => {
+              const active = prefs.fontFamily === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdatePrefs({ fontFamily: opt.id })}
+                  className="rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer"
+                  style={{
+                    fontFamily: opt.family,
+                    backgroundColor: active ? '#1b4e5f' : 'var(--ks-bg)',
+                    borderColor: active ? '#1b4e5f' : 'var(--ks-line)',
+                    color: active ? '#ffffff' : 'var(--ks-ink)',
+                  }}
+                >
+                  <div className="text-xs font-bold leading-tight">{opt.label}</div>
+                  <div
+                    className="text-[11px] mt-0.5"
+                    style={{ color: active ? 'rgba(255,255,255,0.82)' : 'var(--ks-mut)' }}
+                  >
+                    {opt.sample}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Menu Label toggle */}
+        <div className="pt-3 border-t" style={{ borderColor: 'var(--ks-line)' }}>
+          <button
+            type="button"
+            onClick={() => onUpdatePrefs({ showMenuLabels: !prefs.showMenuLabels })}
+            className="w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-medium flex items-center justify-between gap-2 cursor-pointer"
+            style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Tag className="h-4 w-4" style={{ color: '#1b4e5f' }} />
+              Label Menu Beranda
+            </span>
+            <span
+              className="px-2.5 py-0.5 rounded-lg text-xs font-bold"
+              style={{
+                backgroundColor: prefs.showMenuLabels ? '#dcfce7' : '#fee2e2',
+                color: prefs.showMenuLabels ? '#15803d' : '#b91c1c',
+              }}
+            >
+              {prefs.showMenuLabels ? 'Ditampilkan' : 'Disembunyikan'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Suara & Notifikasi Pengumuman */}
+      <div
+        className="rounded-2xl border p-4 shadow-sm space-y-2.5"
+        style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
+      >
+        <div className="flex items-center gap-2 font-bold text-sm" style={{ color: 'var(--ks-ink)' }}>
+          <Bell className="h-4 w-4" style={{ color: '#d97706' }} />
+          Notifikasi Pengumuman
+        </div>
+        <button
+          type="button"
+          onClick={() => onUpdatePrefs({ soundEnabled: !prefs.soundEnabled })}
+          className="w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-medium flex items-center justify-between gap-2 cursor-pointer"
+          style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+        >
+          <span className="inline-flex items-center gap-2">
+            {prefs.soundEnabled ? (
+              <Volume2 className="h-4 w-4" style={{ color: '#15803d' }} />
+            ) : (
+              <VolumeX className="h-4 w-4" style={{ color: 'var(--ks-mut)' }} />
+            )}
+            Suara Pengumuman Baru
+          </span>
+          <span
+            className="px-2.5 py-0.5 rounded-lg text-xs font-bold"
+            style={{
+              backgroundColor: prefs.soundEnabled ? '#dcfce7' : '#e2e8f0',
+              color: prefs.soundEnabled ? '#15803d' : '#475569',
+            }}
+          >
+            {prefs.soundEnabled ? 'Aktif' : 'Mati'}
+          </span>
+        </button>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playNotificationSound();
+              setBioFeedback({
+                text: 'Suara notifikasi diputar. Jika terdengar, notifikasi pengumuman siap berbunyi.',
+                isWarning: false,
+              });
+            }}
+            className="flex-1 min-w-[140px] min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            Tes Suara
+          </button>
+          {typeof Notification !== 'undefined' && (
+            <button
+              type="button"
+              onClick={() => {
+                void Notification.requestPermission().then((perm) => {
+                  setBioFeedback({
+                    text:
+                      perm === 'granted'
+                        ? 'Izin notifikasi HP aktif.'
+                        : 'Izin notifikasi belum diberikan di browser/HP ini.',
+                    isWarning: perm !== 'granted',
+                  });
+                });
+              }}
+              className="flex-1 min-w-[140px] min-h-[40px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              style={{ backgroundColor: '#1b4e5f' }}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              Izin Notifikasi HP
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Mode Tampilan */}
       <div
         className="rounded-2xl border p-4 shadow-sm"
@@ -538,7 +757,7 @@ export function PengaturanView({
           className="w-full min-h-[44px] px-3.5 rounded-xl border text-sm font-medium flex items-center justify-between cursor-pointer"
           style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
         >
-          <span>Tampilan Aplikasi</span>
+          <span>Tema Warna</span>
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: '#1b4e5f' }}>
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             {isDark ? 'Mode Terang' : 'Mode Gelap'}

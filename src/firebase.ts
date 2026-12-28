@@ -45,6 +45,8 @@ import {
 } from './data/clinicData';
 import {
   DEFAULT_STAFF_PHONES,
+  PiketCode,
+  PiketOverrideMap,
   StaffPhoneMap,
   normalizeWaPhone,
 } from './data/jadwalPiketData';
@@ -89,6 +91,7 @@ export const ANNOUNCEMENT_PREFIX = 'pengumuman_';
 export const BUKBER_INFO_DOC_ID = 'bukber_info';
 export const BUKBER_RSVP_PREFIX = 'bukber_rsvp_';
 export const SUGGESTION_PREFIX = 'usulan_';
+export const PIKET_OVERRIDE_PREFIX = 'piket_override_';
 
 export enum OperationType {
   CREATE = 'create',
@@ -1095,6 +1098,7 @@ export interface CommunityDataSnapshot {
   bukberInfo: BukberInfo;
   bukberRsvps: BukberRsvp[];
   suggestions: SuggestionItem[];
+  piketOverrides: PiketOverrideMap;
 }
 
 export function subscribeCommunityData(
@@ -1109,6 +1113,7 @@ export function subscribeCommunityData(
       const announcements: AnnouncementItem[] = [];
       const bukberRsvps: BukberRsvp[] = [];
       const suggestions: SuggestionItem[] = [];
+      const piketOverrides: PiketOverrideMap = {};
       let bukberInfo: BukberInfo = { ...DEFAULT_BUKBER_INFO };
 
       for (const docSnap of snap.docs) {
@@ -1240,6 +1245,26 @@ export function subscribeCommunityData(
             reply: meta.rp ?? undefined,
             createdAt: typeof meta.ts === 'number' ? meta.ts : 0,
           });
+          continue;
+        }
+
+        if (docId.startsWith(PIKET_OVERRIDE_PREFIX) && data.layanan === 'piket_override') {
+          const uid = docId.slice(PIKET_OVERRIDE_PREFIX.length);
+          if (uid && typeof data.alamat === 'string' && data.alamat.trim()) {
+            try {
+              const raw = JSON.parse(data.alamat) as Record<string, unknown>;
+              const clean: Partial<Record<number, PiketCode>> = {};
+              for (const [k, v] of Object.entries(raw)) {
+                const day = Number(k);
+                if (day >= 1 && day <= 31 && (v === 'P' || v === 'S' || v === 'M')) {
+                  clean[day] = v;
+                }
+              }
+              piketOverrides[uid] = clean;
+            } catch {
+              // ignore malformed override
+            }
+          }
         }
       }
 
@@ -1250,7 +1275,7 @@ export function subscribeCommunityData(
       bukberRsvps.sort((a, b) => b.updatedAt - a.updatedAt);
       suggestions.sort((a, b) => b.createdAt - a.createdAt);
 
-      onData({ authPasswords, announcements, bukberInfo, bukberRsvps, suggestions });
+      onData({ authPasswords, announcements, bukberInfo, bukberRsvps, suggestions, piketOverrides });
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, COLLECTIONS.clinicInfo);
@@ -1420,5 +1445,65 @@ export async function saveSuggestion(
     throw new Error(formatFirebaseUserMessage(error));
   }
 }
+
+export async function savePiketOverride(
+  uid: string,
+  staffName: string,
+  days: Partial<Record<number, PiketCode>>,
+  activeUser?: StaffMember | null
+): Promise<Partial<Record<number, PiketCode>>> {
+  const safeUid = sanitizeDocKey(uid);
+  if (!safeUid) throw new Error('ID Personalia staf tidak valid.');
+  const clean: Partial<Record<number, PiketCode>> = {};
+  for (let d = 1; d <= 31; d += 1) {
+    const code = days[d];
+    if (code === 'P' || code === 'S' || code === 'M') {
+      clean[d] = code;
+    }
+  }
+  const encoded = JSON.stringify(clean);
+  if (encoded.length > 300) {
+    throw new Error('Data perubahan jadwal terlalu panjang untuk disimpan.');
+  }
+  const docId = `${PIKET_OVERRIDE_PREFIX}${safeUid}`;
+  const payload = {
+    judul: staffName.slice(0, 80),
+    layanan: 'piket_override',
+    alamat: encoded,
+    catatan: `Rolingan ${new Date().toISOString()}`.slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+    return clean;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, activeUser);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
+export async function resetPiketOverride(
+  uid: string,
+  staffName: string,
+  activeUser?: StaffMember | null
+): Promise<void> {
+  const safeUid = sanitizeDocKey(uid);
+  if (!safeUid) return;
+  const docId = `${PIKET_OVERRIDE_PREFIX}${safeUid}`;
+  const payload = {
+    judul: staffName.slice(0, 80),
+    layanan: 'piket_override_reset',
+    alamat: '{}',
+    catatan: `Reset ${new Date().toISOString()}`.slice(0, 400),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, COLLECTIONS.clinicInfo, docId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${COLLECTIONS.clinicInfo}/${docId}`, activeUser);
+    throw new Error(formatFirebaseUserMessage(error));
+  }
+}
+
 
 

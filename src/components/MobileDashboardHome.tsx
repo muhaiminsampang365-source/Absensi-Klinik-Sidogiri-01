@@ -55,6 +55,8 @@ interface MobileDashboardHomeProps {
   myLogs: AttendanceLog[];
   serviceInfo: ClinicServiceInfo;
   latestAnnouncement?: AnnouncementItem | null;
+  unreadAnnouncementsCount?: number;
+  showMenuLabels?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   onNavigate: (route: DashboardRoute) => void;
@@ -77,6 +79,8 @@ export function MobileDashboardHome({
   myLogs,
   serviceInfo,
   latestAnnouncement,
+  unreadAnnouncementsCount = 0,
+  showMenuLabels = true,
   isDark,
   onToggleTheme,
   onNavigate,
@@ -387,7 +391,13 @@ export function MobileDashboardHome({
             }}
           >
             <Bell className="h-4 w-4" />
-            <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-[#ef4444]" />
+            {unreadAnnouncementsCount > 0 ? (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#ef4444] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {unreadAnnouncementsCount > 9 ? '9+' : unreadAnnouncementsCount}
+              </span>
+            ) : (
+              <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-[#ef4444]" />
+            )}
           </button>
         </div>
       </header>
@@ -438,6 +448,8 @@ export function MobileDashboardHome({
               key={item.key}
               type="button"
               onClick={item.onClick}
+              aria-label={item.label}
+              title={item.label}
               className="flex flex-col items-center gap-2 group cursor-pointer focus-visible:outline-none"
             >
               <div
@@ -446,12 +458,14 @@ export function MobileDashboardHome({
               >
                 <Icon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={2} />
               </div>
-              <span
-                className="text-[11px] sm:text-xs font-medium text-center leading-tight"
-                style={{ color: 'var(--ks-ink)' }}
-              >
-                {item.label}
-              </span>
+              {showMenuLabels && (
+                <span
+                  className="text-[11px] sm:text-xs font-medium text-center leading-tight"
+                  style={{ color: 'var(--ks-ink)' }}
+                >
+                  {item.label}
+                </span>
+              )}
             </button>
           );
         })}

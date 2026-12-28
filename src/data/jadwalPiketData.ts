@@ -690,12 +690,55 @@ export function saveStoredStaffPhones(map: StaffPhoneMap): void {
   }
 }
 
-export function getPiketForStaff(uid: string): StaffPiketSchedule | undefined {
-  return JAN_2027_PIKET_SCHEDULES.find((row) => row.uid === uid);
+export type PiketOverrideMap = Record<string, Partial<Record<number, PiketCode>>>;
+
+export const PIKET_OVERRIDES_STORAGE_KEY = 'ks_piket_overrides';
+
+export function loadStoredPiketOverrides(): PiketOverrideMap {
+  try {
+    const raw = localStorage.getItem(PIKET_OVERRIDES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as PiketOverrideMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredPiketOverrides(map: PiketOverrideMap): void {
+  try {
+    localStorage.setItem(PIKET_OVERRIDES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function buildMergedPiketSchedules(
+  overrides: PiketOverrideMap = {}
+): StaffPiketSchedule[] {
+  return JAN_2027_PIKET_SCHEDULES.map((row) => {
+    const customDays = overrides[row.uid];
+    if (!customDays) return row;
+    return {
+      ...row,
+      days: { ...customDays },
+    };
+  });
+}
+
+export function getPiketForStaff(
+  uid: string,
+  overrides: PiketOverrideMap = {}
+): StaffPiketSchedule | undefined {
+  const row = JAN_2027_PIKET_SCHEDULES.find((r) => r.uid === uid);
+  if (!row) return undefined;
+  const customDays = overrides[uid];
+  if (!customDays) return row;
+  return { ...row, days: { ...customDays } };
 }
 
 export function countScheduleDays(schedule: StaffPiketSchedule): number {
-  return Object.keys(schedule.days).length;
+  return Object.values(schedule.days).filter(Boolean).length;
 }
 
 export function buildWaWarningMessage(reason: 'belum_absen' | 'telat_10'): string {
@@ -734,11 +777,13 @@ export function evaluatePiketAttendanceForDate(
   day: number,
   logs: AttendanceLog[],
   staffPhones: StaffPhoneMap,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  overrides: PiketOverrideMap = {}
 ): PiketMonitorEntry[] {
   const entries: PiketMonitorEntry[] = [];
+  const mergedSchedules = buildMergedPiketSchedules(overrides);
 
-  for (const sched of JAN_2027_PIKET_SCHEDULES) {
+  for (const sched of mergedSchedules) {
     const code = sched.days[day];
     if (!code) continue;
 

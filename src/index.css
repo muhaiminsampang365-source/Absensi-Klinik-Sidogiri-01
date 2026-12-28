@@ -42,7 +42,7 @@
     margin: 0;
     background-color: var(--ks-bg);
     color: var(--ks-ink);
-    font-family: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--ks-font, 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
     -webkit-font-smoothing: antialiased;
     min-height: 100vh;
   }

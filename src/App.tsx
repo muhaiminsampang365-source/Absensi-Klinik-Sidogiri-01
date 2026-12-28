@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowLeft, Megaphone, RefreshCw, X } from 'lucide-react';
 import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
 import { AppUpdateManager } from './components/AppUpdateManager';
 import { AbsenView } from './components/AbsenView';
@@ -28,10 +28,23 @@ import { PengumumanView } from './components/PengumumanView';
 import { BukberView } from './components/BukberView';
 import { UsulanView } from './components/UsulanView';
 import {
+  PiketCode,
+  PiketOverrideMap,
   StaffPhoneMap,
+  loadStoredPiketOverrides,
   loadStoredStaffPhones,
+  saveStoredPiketOverrides,
   saveStoredStaffPhones,
 } from './data/jadwalPiketData';
+import {
+  AppPreferences,
+  applyAppPreferences,
+  loadAppPreferences,
+  loadSeenAnnouncementIds,
+  playNotificationSound,
+  saveAppPreferences,
+  saveSeenAnnouncementIds,
+} from './utils/appPrefs';
 import {
   AnnouncementItem,
   AuthPasswordMap,
@@ -112,6 +125,7 @@ import {
   deleteLocationPoint,
   deleteStaffMember,
   fetchLatestLogForStaff,
+  resetPiketOverride,
   saveAnnouncement,
   saveAttendancePolicy,
   saveBukberInfo,
@@ -119,6 +133,7 @@ import {
   saveDaySchedule,
   saveLocationPoint,
   saveLocationSettings,
+  savePiketOverride,
   saveServiceInfo,
   saveStaffLocations,
   saveStaffMember,
@@ -197,6 +212,31 @@ export default function App() {
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>(() =>
     loadStoredSuggestions()
   );
+  const [piketOverrides, setPiketOverrides] = useState<PiketOverrideMap>(() =>
+    loadStoredPiketOverrides()
+  );
+  const [prefs, setPrefs] = useState<AppPreferences>(() => loadAppPreferences());
+  const [seenAnnIds, setSeenAnnIds] = useState<Set<string>>(() => {
+    return loadSeenAnnouncementIds() ?? new Set<string>();
+  });
+  const [annToast, setAnnToast] = useState<AnnouncementItem | null>(null);
+  const seenInitializedRef = useRef<boolean>(loadSeenAnnouncementIds() !== null);
+  const seenAnnIdsRef = useRef<Set<string>>(seenAnnIds);
+  const prefsRef = useRef<AppPreferences>(prefs);
+
+  useEffect(() => {
+    seenAnnIdsRef.current = seenAnnIds;
+  }, [seenAnnIds]);
+
+  useEffect(() => {
+    prefsRef.current = prefs;
+    applyAppPreferences(prefs);
+    saveAppPreferences(prefs);
+  }, [prefs]);
+
+  const handleUpdatePrefs = useCallback((patch: Partial<AppPreferences>) => {
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const [me, setMe] = useState<StaffMember | null>(() => {
     try {
@@ -399,6 +439,7 @@ export default function App() {
         bukberInfo: remoteBukber,
         bukberRsvps: remoteRsvps,
         suggestions: remoteSuggestions,
+        piketOverrides: remotePiketOverrides,
       }) => {
         setAuthPasswords(remotePwds);
         saveStoredAuthPasswords(remotePwds);
@@ -410,6 +451,41 @@ export default function App() {
         saveStoredBukberRsvps(remoteRsvps);
         setSuggestions(remoteSuggestions);
         saveStoredSuggestions(remoteSuggestions);
+        setPiketOverrides(remotePiketOverrides);
+        saveStoredPiketOverrides(remotePiketOverrides);
+
+        // Detect newly published announcements & trigger sound + banner + system notification
+        const incomingIds = remoteAnn.map((a) => a.id);
+        if (!seenInitializedRef.current) {
+          seenInitializedRef.current = true;
+          const seeded = new Set(incomingIds);
+          setSeenAnnIds(seeded);
+          saveSeenAnnouncementIds(seeded);
+        } else {
+          const unseen = remoteAnn.filter((a) => !seenAnnIdsRef.current.has(a.id));
+          if (unseen.length > 0) {
+            const newest = [...unseen].sort((a, b) => b.createdAt - a.createdAt)[0];
+            if (newest) {
+              setAnnToast(newest);
+              if (prefsRef.current.soundEnabled) {
+                playNotificationSound();
+              }
+              if (
+                typeof Notification !== 'undefined' &&
+                Notification.permission === 'granted'
+              ) {
+                try {
+                  new Notification(`Pengumuman: ${newest.title}`, {
+                    body: newest.body,
+                    icon: '/pwa-192x192.png?v=2',
+                  });
+                } catch {
+                  // ignore notification errors in WebView
+                }
+              }
+            }
+          }
+        }
       },
       (friendlyMessage) => {
         setSyncError(friendlyMessage);
@@ -560,6 +636,13 @@ export default function App() {
     ) {
       setDashboardRoute('home');
       return;
+    }
+    if (route === 'pengumuman') {
+      const nextSeen = new Set<string>(seenAnnIdsRef.current);
+      for (const a of announcements) nextSeen.add(a.id);
+      setSeenAnnIds(nextSeen);
+      saveSeenAnnouncementIds(nextSeen);
+      setAnnToast(null);
     }
     setDashboardRoute(route);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -773,6 +856,11 @@ export default function App() {
       saveStoredAnnouncements(next);
       return next;
     });
+    // Mark publisher's own announcement as seen on this device
+    const nextSeen = new Set<string>(seenAnnIdsRef.current);
+    nextSeen.add(item.id);
+    setSeenAnnIds(nextSeen);
+    saveSeenAnnouncementIds(nextSeen);
     setSyncError(null);
   };
 
@@ -812,6 +900,31 @@ export default function App() {
         (a, b) => b.createdAt - a.createdAt
       );
       saveStoredSuggestions(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
+  const handleSavePiketOverride = async (
+    uid: string,
+    staffName: string,
+    days: Partial<Record<number, PiketCode>>
+  ): Promise<void> => {
+    const clean = await savePiketOverride(uid, staffName, days, me);
+    setPiketOverrides((prev) => {
+      const next: PiketOverrideMap = { ...prev, [uid]: clean };
+      saveStoredPiketOverrides(next);
+      return next;
+    });
+    setSyncError(null);
+  };
+
+  const handleResetPiketOverride = async (uid: string, staffName: string): Promise<void> => {
+    await resetPiketOverride(uid, staffName, me);
+    setPiketOverrides((prev) => {
+      const next: PiketOverrideMap = { ...prev };
+      delete next[uid];
+      saveStoredPiketOverrides(next);
       return next;
     });
     setSyncError(null);
@@ -1726,6 +1839,10 @@ export default function App() {
                 myLogs={myLogs}
                 serviceInfo={serviceInfo}
                 latestAnnouncement={announcements[0] ?? null}
+                unreadAnnouncementsCount={
+                  announcements.filter((a) => !seenAnnIds.has(a.id)).length
+                }
+                showMenuLabels={prefs.showMenuLabels}
                 isDark={isDark}
                 onToggleTheme={() => setIsDark((prev) => !prev)}
                 onNavigate={handleNavigate}
@@ -1824,7 +1941,9 @@ export default function App() {
               <PengaturanView
                 me={me}
                 authPasswords={authPasswords}
+                prefs={prefs}
                 isDark={isDark}
+                onUpdatePrefs={handleUpdatePrefs}
                 onToggleTheme={() => setIsDark((prev) => !prev)}
                 onSavePasswordHash={handleSavePasswordHash}
                 onBack={() => handleNavigate('home')}
@@ -1890,7 +2009,10 @@ export default function App() {
                 logs={userIsAdmin ? logs : myLogs}
                 staff={staff}
                 staffPhones={staffPhones}
+                piketOverrides={piketOverrides}
                 onSavePhone={handleSaveStaffPhone}
+                onSavePiketOverride={handleSavePiketOverride}
+                onResetPiketOverride={handleResetPiketOverride}
                 onBack={() => handleNavigate('home')}
               />
             )}
@@ -1934,8 +2056,57 @@ export default function App() {
           <BottomNavBar
             activeRoute={dashboardRoute}
             isAdminUser={userIsAdmin}
+            showMenuLabels={prefs.showMenuLabels}
             onNavigate={handleNavigate}
           />
+
+          {/* Floating ringing announcement banner */}
+          {annToast && (
+            <div
+              role="alert"
+              className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-2xl border p-3.5 shadow-2xl flex items-start gap-3"
+              style={{
+                backgroundColor: 'var(--ks-card)',
+                borderColor: annToast.priority === 'penting' ? '#dc2626' : '#1b4e5f',
+                borderLeftWidth: '5px',
+              }}
+            >
+              <div
+                className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: annToast.priority === 'penting' ? '#fee2e2' : '#fef3c7',
+                  color: annToast.priority === 'penting' ? '#dc2626' : '#b45309',
+                }}
+              >
+                <Megaphone className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold truncate" style={{ color: 'var(--ks-ink)' }}>
+                  Pengumuman Baru: {annToast.title}
+                </div>
+                <p className="mt-0.5 text-[11px] line-clamp-2" style={{ color: 'var(--ks-mut)' }}>
+                  {annToast.body}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('pengumuman')}
+                  className="mt-1.5 text-[11px] font-bold underline cursor-pointer"
+                  style={{ color: '#1b4e5f' }}
+                >
+                  Lihat Pengumuman
+                </button>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup notifikasi"
+                onClick={() => setAnnToast(null)}
+                className="h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+                style={{ color: 'var(--ks-mut)' }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </>

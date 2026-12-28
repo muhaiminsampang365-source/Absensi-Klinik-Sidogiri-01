@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Copy,
   MessageCircle,
   Phone,
+  RotateCcw,
   Search,
   Save,
 } from 'lucide-react';
@@ -29,7 +31,9 @@ import {
   PIKET_SPECIAL_RED_DAYS,
   PIKET_YEAR,
   PiketCode,
+  PiketOverrideMap,
   StaffPhoneMap,
+  buildMergedPiketSchedules,
   buildWaWarningMessage,
   countScheduleDays,
   evaluatePiketAttendanceForDate,
@@ -44,11 +48,24 @@ interface JadwalPiketViewProps {
   logs: AttendanceLog[];
   staff: StaffMember[];
   staffPhones: StaffPhoneMap;
+  piketOverrides: PiketOverrideMap;
   onSavePhone: (member: StaffMember, rawPhone: string) => Promise<void>;
+  onSavePiketOverride: (
+    uid: string,
+    staffName: string,
+    days: Partial<Record<number, PiketCode>>
+  ) => Promise<void>;
+  onResetPiketOverride: (uid: string, staffName: string) => Promise<void>;
   onBack: () => void;
 }
 
-type PiketAdminTab = 'monitor' | 'table' | 'wa';
+type PiketAdminTab = 'monitor' | 'table' | 'rotate' | 'wa';
+
+const CYCLE_ORDER: ReadonlyArray<PiketCode | undefined> = [undefined, 'P', 'S', 'M'];
+function nextShiftCode(current?: PiketCode): PiketCode | undefined {
+  const idx = CYCLE_ORDER.indexOf(current);
+  return CYCLE_ORDER[(idx + 1) % CYCLE_ORDER.length];
+}
 
 const DAYS_IN_JAN_2027 = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -58,7 +75,10 @@ export function JadwalPiketView({
   logs,
   staff,
   staffPhones,
+  piketOverrides,
   onSavePhone,
+  onSavePiketOverride,
+  onResetPiketOverride,
   onBack,
 }: JadwalPiketViewProps) {
   const userIsAdmin = isAdmin(me);
@@ -77,6 +97,18 @@ export function JadwalPiketView({
   const [savingUid, setSavingUid] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 
+  // Rotation & manual edit state
+  const [rotateDay, setRotateDay] = useState<number>(initialDay);
+  const [swapUidA, setSwapUidA] = useState<string>(JAN_2027_PIKET_SCHEDULES[12]?.uid ?? JAN_2027_PIKET_SCHEDULES[0].uid);
+  const [swapUidB, setSwapUidB] = useState<string>(JAN_2027_PIKET_SCHEDULES[13]?.uid ?? JAN_2027_PIKET_SCHEDULES[1].uid);
+  const [editSchedUid, setEditSchedUid] = useState<string>(JAN_2027_PIKET_SCHEDULES[12]?.uid ?? JAN_2027_PIKET_SCHEDULES[0].uid);
+  const [rotateBusy, setRotateBusy] = useState(false);
+
+  const mergedSchedules = useMemo(
+    () => buildMergedPiketSchedules(piketOverrides),
+    [piketOverrides]
+  );
+
   const monitorEntries = useMemo(
     () =>
       evaluatePiketAttendanceForDate(
@@ -85,9 +117,10 @@ export function JadwalPiketView({
         selectedDay,
         logs,
         staffPhones,
-        now.getTime()
+        now.getTime(),
+        piketOverrides
       ),
-    [selectedDay, logs, staffPhones, now]
+    [selectedDay, logs, staffPhones, now, piketOverrides]
   );
 
   const stats = useMemo(() => {
@@ -173,11 +206,99 @@ export function JadwalPiketView({
     }
   };
 
+  const handleCycleCell = async (uid: string, name: string, day: number) => {
+    if (rotateBusy) return;
+    const sched = mergedSchedules.find((r) => r.uid === uid);
+    if (!sched) return;
+    const current = sched.days[day];
+    const next = nextShiftCode(current);
+    const updatedDays: Partial<Record<number, PiketCode>> = { ...sched.days };
+    if (next) updatedDays[day] = next;
+    else delete updatedDays[day];
+
+    setRotateBusy(true);
+    setFeedback(null);
+    try {
+      await onSavePiketOverride(uid, name, updatedDays);
+      setFeedback({
+        text: `Jadwal ${name} tanggal ${day} diubah menjadi ${next ? PIKET_SHIFT_INFO[next].label : 'Libur'}.`,
+        isError: false,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Gagal mengubah jadwal piket.',
+        isError: true,
+      });
+    } finally {
+      setRotateBusy(false);
+    }
+  };
+
+  const handleSwapShifts = async () => {
+    if (rotateBusy) return;
+    if (swapUidA === swapUidB) {
+      setFeedback({ text: 'Pilih dua staf yang berbeda untuk rolingan/tukar shift.', isError: true });
+      return;
+    }
+    const rowA = mergedSchedules.find((r) => r.uid === swapUidA);
+    const rowB = mergedSchedules.find((r) => r.uid === swapUidB);
+    if (!rowA || !rowB) return;
+
+    const codeA = rowA.days[rotateDay];
+    const codeB = rowB.days[rotateDay];
+    const nextDaysA: Partial<Record<number, PiketCode>> = { ...rowA.days };
+    const nextDaysB: Partial<Record<number, PiketCode>> = { ...rowB.days };
+    if (codeB) nextDaysA[rotateDay] = codeB;
+    else delete nextDaysA[rotateDay];
+    if (codeA) nextDaysB[rotateDay] = codeA;
+    else delete nextDaysB[rotateDay];
+
+    setRotateBusy(true);
+    setFeedback(null);
+    try {
+      await Promise.all([
+        onSavePiketOverride(rowA.uid, rowA.name, nextDaysA),
+        onSavePiketOverride(rowB.uid, rowB.name, nextDaysB),
+      ]);
+      setFeedback({
+        text: `Rolingan berhasil tanggal ${rotateDay}: ${rowA.name} (${codeB ?? 'Libur'}) ⇄ ${rowB.name} (${codeA ?? 'Libur'}).`,
+        isError: false,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Gagal menukar jadwal piket.',
+        isError: true,
+      });
+    } finally {
+      setRotateBusy(false);
+    }
+  };
+
+  const handleResetStaffSchedule = async (uid: string, name: string) => {
+    if (rotateBusy) return;
+    setRotateBusy(true);
+    setFeedback(null);
+    try {
+      await onResetPiketOverride(uid, name);
+      setFeedback({
+        text: `Jadwal ${name} dikembalikan ke jadwal bawaan Januari 2027.`,
+        isError: false,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Gagal mereset jadwal.',
+        isError: true,
+      });
+    } finally {
+      setRotateBusy(false);
+    }
+  };
+
   // ============================================================
   // REGULAR STAFF VIEW (strictly scoped to logged-in staff only)
   // ============================================================
   if (!userIsAdmin) {
-    const mySchedule = getPiketForStaff(me.uid);
+    const mySchedule = getPiketForStaff(me.uid, piketOverrides);
     const totalDays = mySchedule ? countScheduleDays(mySchedule) : 0;
 
     return (
@@ -335,6 +456,7 @@ export function JadwalPiketView({
           [
             { id: 'monitor', label: 'Monitoring & WA', icon: MessageCircle },
             { id: 'table', label: 'Tabel Jan 2027', icon: CalendarDays },
+            { id: 'rotate', label: 'Atur & Rolingan', icon: ArrowLeftRight },
             { id: 'wa', label: `Nomor WA (${Object.values(staffPhones).filter(Boolean).length})`, icon: Phone },
           ] as const
         ).map((tab) => {
@@ -608,6 +730,12 @@ export function JadwalPiketView({
           className="rounded-2xl border shadow-sm overflow-hidden"
           style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
         >
+          <div
+            className="px-3.5 py-2.5 border-b text-[11px]"
+            style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-mut)' }}
+          >
+            Ketuk sel tanggal mana saja untuk mengubah shift langsung (Kosong → P → S → M → Kosong). Gunakan tab <strong>Atur &amp; Rolingan</strong> untuk tukar shift antar staf.
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[11px] border-collapse min-w-[980px]">
               <thead>
@@ -635,7 +763,7 @@ export function JadwalPiketView({
                 </tr>
               </thead>
               <tbody>
-                {JAN_2027_PIKET_SCHEDULES.map((row, idx) => (
+                {mergedSchedules.map((row, idx) => (
                   <tr
                     key={row.uid}
                     className="border-t"
@@ -652,7 +780,12 @@ export function JadwalPiketView({
                         color: 'var(--ks-ink)',
                       }}
                     >
-                      <div>{row.name}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span>{row.name}</span>
+                        {piketOverrides[row.uid] && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#d97706] shrink-0" title="Jadwal telah diubah" />
+                        )}
+                      </div>
                       <div className="text-[10px] font-normal" style={{ color: 'var(--ks-mut)' }}>
                         {row.role}
                       </div>
@@ -665,7 +798,7 @@ export function JadwalPiketView({
                       return (
                         <td
                           key={d}
-                          className="px-1 py-1.5 text-center font-bold border-r"
+                          className="p-0 text-center font-bold border-r"
                           style={{
                             borderColor: 'var(--ks-line)',
                             backgroundColor: meta
@@ -675,10 +808,18 @@ export function JadwalPiketView({
                                 : isRed
                                   ? '#fee2e2'
                                   : undefined,
-                            color: meta ? meta.color : 'transparent',
                           }}
                         >
-                          {code ?? ''}
+                          <button
+                            type="button"
+                            disabled={rotateBusy}
+                            onClick={() => void handleCycleCell(row.uid, row.name, d)}
+                            title={`Ubah shift ${row.name} tgl ${d}`}
+                            className="w-full h-full min-h-[34px] px-1 font-bold cursor-pointer hover:opacity-75 disabled:opacity-50"
+                            style={{ color: meta ? meta.color : 'transparent' }}
+                          >
+                            {code ?? '·'}
+                          </button>
                         </td>
                       );
                     })}
@@ -714,6 +855,166 @@ export function JadwalPiketView({
           </div>
         </div>
       )}
+
+      {adminTab === 'rotate' && (() => {
+        const rowA = mergedSchedules.find((r) => r.uid === swapUidA);
+        const rowB = mergedSchedules.find((r) => r.uid === swapUidB);
+        const editRow = mergedSchedules.find((r) => r.uid === editSchedUid);
+        const codeA = rowA?.days[rotateDay];
+        const codeB = rowB?.days[rotateDay];
+
+        return (
+          <div className="space-y-4">
+            {/* Tukar / Rolingan Shift Antar Staf */}
+            <div
+              className="rounded-2xl border p-4 shadow-sm space-y-3"
+              style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
+            >
+              <div className="flex items-center gap-2 font-bold text-sm" style={{ color: 'var(--ks-ink)' }}>
+                <ArrowLeftRight className="h-4 w-4" style={{ color: '#1b4e5f' }} />
+                Rolingan / Tukar Shift Antar Staf
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ks-mut)' }}>
+                    Tanggal (Jan 2027)
+                  </label>
+                  <select
+                    value={rotateDay}
+                    onChange={(e) => setRotateDay(Number(e.target.value))}
+                    className="w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ks-bg)', borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+                  >
+                    {DAYS_IN_JAN_2027.map((d) => (
+                      <option key={d} value={d}>
+                        {d} Januari 2027
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ks-mut)' }}>
+                    Staf A ({codeA ? PIKET_SHIFT_INFO[codeA].label : 'Libur'})
+                  </label>
+                  <select
+                    value={swapUidA}
+                    onChange={(e) => setSwapUidA(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ks-bg)', borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+                  >
+                    {mergedSchedules.map((r) => (
+                      <option key={r.uid} value={r.uid}>
+                        {r.name} ({r.days[rotateDay] ?? 'Libur'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ks-mut)' }}>
+                    Staf B ({codeB ? PIKET_SHIFT_INFO[codeB].label : 'Libur'})
+                  </label>
+                  <select
+                    value={swapUidB}
+                    onChange={(e) => setSwapUidB(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ks-bg)', borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+                  >
+                    {mergedSchedules.map((r) => (
+                      <option key={r.uid} value={r.uid}>
+                        {r.name} ({r.days[rotateDay] ?? 'Libur'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={rotateBusy}
+                onClick={() => void handleSwapShifts()}
+                className="w-full min-h-[42px] rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: '#1b4e5f' }}
+              >
+                <ArrowLeftRight className="h-4 w-4" />
+                {rotateBusy ? 'Menyimpan rolingan…' : 'Tukar Shift Sekarang'}
+              </button>
+            </div>
+
+            {/* Edit Manual Jadwal Per Staf */}
+            <div
+              className="rounded-2xl border p-4 shadow-sm space-y-3"
+              style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-sm" style={{ color: 'var(--ks-ink)' }}>
+                  Edit Manual Jadwal Staf
+                </div>
+                {editRow && piketOverrides[editRow.uid] && (
+                  <button
+                    type="button"
+                    disabled={rotateBusy}
+                    onClick={() => void handleResetStaffSchedule(editRow.uid, editRow.name)}
+                    className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-lg border text-[11px] font-semibold cursor-pointer"
+                    style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-err)' }}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset Bawaan
+                  </button>
+                )}
+              </div>
+
+              <select
+                value={editSchedUid}
+                onChange={(e) => setEditSchedUid(e.target.value)}
+                className="w-full min-h-[40px] px-3 rounded-xl border text-xs font-semibold"
+                style={{ backgroundColor: 'var(--ks-bg)', borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+              >
+                {mergedSchedules.map((r) => (
+                  <option key={r.uid} value={r.uid}>
+                    {r.name} · {countScheduleDays(r)} hari
+                    {piketOverrides[r.uid] ? ' (diubah)' : ''}
+                  </option>
+                ))}
+              </select>
+
+              {editRow && (
+                <div className="grid grid-cols-5 sm:grid-cols-7 gap-2">
+                  {DAYS_IN_JAN_2027.map((d) => {
+                    const code = editRow.days[d];
+                    const meta = code ? PIKET_SHIFT_INFO[code] : null;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={rotateBusy}
+                        onClick={() => void handleCycleCell(editRow.uid, editRow.name, d)}
+                        className="rounded-xl border p-2 text-center cursor-pointer transition-transform active:scale-95 disabled:opacity-50"
+                        style={{
+                          borderColor: meta ? meta.color : 'var(--ks-line)',
+                          backgroundColor: meta ? meta.bg : 'var(--ks-bg)',
+                        }}
+                      >
+                        <div className="text-[11px] font-bold tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+                          {d}
+                        </div>
+                        <div className="mt-0.5 text-sm font-bold" style={{ color: meta ? meta.color : 'var(--ks-mut)' }}>
+                          {code ?? '—'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+                Ketuk tanggal untuk berganti: Kosong (Libur) → Pagi (P) → Sore (S) → Malam (M). Perubahan langsung tersimpan ke Firebase dan otomatis memperbarui jadwal staf &amp; Monitoring WA.
+              </p>
+            </div>
+          </div>
+        );
+      })()}
 
       {adminTab === 'wa' && (
         <div className="space-y-3">
