@@ -102,6 +102,7 @@ export const STORAGE_KEYS = {
   session: 'ks_me',
   theme: 'ks_theme',
   biometricCreds: 'ks_biometric_creds',
+  quickPins: 'ks_quick_pins',
 } as const;
 
 export const CLINIC_LOCATION = {

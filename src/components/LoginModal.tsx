@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  KeyRound,
   Lock,
   RefreshCw,
   User,
@@ -14,8 +15,11 @@ import {
 import { PWAInstallButton, clearCachesAndReload } from './AppUpdateManager';
 import {
   BiometricCredentialRecord,
+  QuickPinRecord,
   authenticateBiometricCredential,
   loadBiometricCredentials,
+  loadQuickPins,
+  verifyQuickPin,
 } from '../utils/biometric';
 import {
   AttendanceKind,
@@ -93,6 +97,9 @@ export function LoginModal({
   const [biometricCreds, setBiometricCreds] = useState<BiometricCredentialRecord[]>(() =>
     loadBiometricCredentials()
   );
+  const [quickPins, setQuickPins] = useState<QuickPinRecord[]>(() => loadQuickPins());
+  const [pinLoginOpen, setPinLoginOpen] = useState(false);
+  const [pinLoginValue, setPinLoginValue] = useState('');
   const [remoteLatestLog, setRemoteLatestLog] = useState<{
     uid: string;
     log: AttendanceLog | null;
@@ -103,6 +110,7 @@ export function LoginModal({
 
   useEffect(() => {
     setBiometricCreds(loadBiometricCredentials());
+    setQuickPins(loadQuickPins());
   }, []);
 
   const handleChooseMode = (mode: 'hadir' | 'izin') => {
@@ -349,6 +357,84 @@ export function LoginModal({
         shiftToUse = auto;
       }
 
+      const result = await onStaffKioskSubmit(found, targetKind, shiftToUse, freshLatest);
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      if (keepLoggedIn) {
+        onKeepSession(found, {
+          text: `✓ ${found.n} — Absen ${targetKind} berhasil. ${result.message}`,
+          isWarning: result.isWarning,
+        });
+        return;
+      }
+      setLastResult(result);
+      setSelectedMode(null);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleQuickPinLogin = async () => {
+    if (isBusy) return;
+    setError('');
+    setIsBusy(true);
+    try {
+      const verify = await verifyQuickPin(pinLoginValue);
+      if (!verify.ok) {
+        setError(verify.message);
+        return;
+      }
+      const found = findStaffByLogin(verify.record.uid);
+      if (!found) {
+        setError(`Data staf untuk ID ${verify.record.uid} tidak ditemukan.`);
+        return;
+      }
+      setPinLoginValue('');
+      setPinLoginOpen(false);
+      if (isAdmin(found) || selectedMode === null) {
+        const ok = onBiometricLogin(found.uid);
+        if (!ok) {
+          setError('Gagal membuka akun dari PIN Cepat. Silakan login manual.');
+        }
+        return;
+      }
+      const freshLatest = dbReady
+        ? (await fetchLatestLog(found)) ?? getCachedLatestLog(found)
+        : getCachedLatestLog(found);
+      if (selectedMode === 'izin') {
+        const result = await onStaffKioskSubmit(found, 'Izin', selectedShift, freshLatest);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        if (keepLoggedIn) {
+          onKeepSession(found, {
+            text: `✓ ${found.n} — ${result.message}`,
+            isWarning: result.isWarning,
+          });
+          return;
+        }
+        setLastResult(result);
+        setSelectedMode(null);
+        return;
+      }
+      const isOpen = isActiveOpenCheckIn(freshLatest, Date.now());
+      const targetKind: AttendanceKind = isOpen ? 'Pulang' : 'Masuk';
+      const fixed = getFixedShift(found);
+      let shiftToUse: ShiftKey = fixed ?? selectedShift;
+      if (targetKind === 'Masuk' && isShiftStaff(found) && !fixed) {
+        const auto = detectAutoShift(found);
+        if (!auto) {
+          onKeepSession(found, {
+            text: 'Login PIN Cepat berhasil. Shift tidak terdeteksi otomatis — pilih shift lalu tekan Absen Sekarang.',
+            isWarning: true,
+          });
+          return;
+        }
+        shiftToUse = auto;
+      }
       const result = await onStaffKioskSubmit(found, targetKind, shiftToUse, freshLatest);
       if (!result.ok) {
         setError(result.message);
@@ -657,25 +743,80 @@ export function LoginModal({
           )}
 
           {/* Biometric / Fingerprint Login & Quick Attendance */}
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => void handleBiometricScanLogin()}
-            className="w-full min-h-[52px] px-4 rounded-2xl border border-white/35 bg-white/14 hover:bg-white/22 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-65 shadow-md"
-          >
-            <Fingerprint className="h-5 w-5 text-[#fef3c7] shrink-0" />
-            <span>
-              {isBusy
-                ? 'Memproses sidik jari…'
-                : selectedMode === 'hadir'
-                  ? 'Scan Sidik Jari — Absen Hadir'
-                  : selectedMode === 'izin'
-                    ? 'Scan Sidik Jari — Izin'
-                    : biometricCreds.length > 0
-                      ? `Masuk dengan Sidik Jari / Biometrik (${biometricCreds.length})`
-                      : 'Masuk dengan Sidik Jari / Biometrik'}
-            </span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleBiometricScanLogin()}
+              className="w-full min-h-[52px] px-4 rounded-2xl border border-white/35 bg-white/14 hover:bg-white/22 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-65 shadow-md"
+            >
+              <Fingerprint className="h-5 w-5 text-[#fef3c7] shrink-0" />
+              <span>
+                {isBusy
+                  ? 'Memproses…'
+                  : selectedMode === 'hadir'
+                    ? 'Scan Sidik Jari — Absen Hadir'
+                    : selectedMode === 'izin'
+                      ? 'Scan Sidik Jari — Izin'
+                      : biometricCreds.length > 0
+                        ? `Masuk dengan Sidik Jari / Biometrik (${biometricCreds.length})`
+                        : 'Masuk dengan Sidik Jari / Biometrik'}
+              </span>
+            </button>
+
+            {quickPins.length > 0 && !pinLoginOpen && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  setPinLoginOpen(true);
+                  setPinLoginValue('');
+                  setError('');
+                }}
+                className="w-full min-h-[46px] px-4 rounded-2xl border border-[#fef3c7]/50 bg-[#fef3c7]/16 hover:bg-[#fef3c7]/24 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-65"
+              >
+                <KeyRound className="h-4 w-4 text-[#fef3c7] shrink-0" />
+                <span>Masuk dengan PIN Cepat ({quickPins.length})</span>
+              </button>
+            )}
+
+            {pinLoginOpen && (
+              <div className="flex items-stretch w-full rounded-2xl bg-white shadow-xl overflow-hidden focus-within:ring-4 focus-within:ring-white/40">
+                <div className="pl-3.5 flex items-center text-[#7c6166]">
+                  <KeyRound className="h-4 w-4" />
+                </div>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoFocus
+                  placeholder="Masukkan PIN 4–6 angka"
+                  value={pinLoginValue}
+                  onChange={(e) => {
+                    setPinLoginValue(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    if (error) setError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleQuickPinLogin();
+                    }
+                  }}
+                  aria-label="PIN Cepat"
+                  className="flex-1 min-w-0 min-h-[50px] px-3 bg-white text-[#1f0d10] placeholder-[#7c6166] text-base font-bold tracking-widest tabular-nums focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleQuickPinLogin()}
+                  className="px-4 shrink-0 text-white text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-65"
+                  style={{ backgroundColor: '#c81e1e' }}
+                >
+                  Masuk
+                </button>
+              </div>
+            )}
+          </div>
 
           <p className="text-center text-xs text-[#ffe4e6] leading-relaxed">
             {selectedMode === null ? (

@@ -3,9 +3,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Copy,
   Fingerprint,
+  KeyRound,
   Lock,
   LogOut,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -28,11 +31,15 @@ import {
 } from '../data/clinicData';
 import {
   BiometricCredentialRecord,
+  QuickPinRecord,
   authenticateBiometricCredential,
   checkBiometricSupport,
   getBiometricForUid,
+  getQuickPinForUid,
   registerBiometricCredential,
   removeBiometricForUid,
+  removeQuickPinForUid,
+  saveQuickPinForUser,
 } from '../utils/biometric';
 import { TarifKendaraanCard } from './TarifKendaraanCard';
 
@@ -87,6 +94,12 @@ export function AbsenView({
   const [bioHint, setBioHint] = useState<string | null>(null);
   const [bioBusy, setBioBusy] = useState(false);
   const [bioFeedback, setBioFeedback] = useState<FeedbackState | null>(null);
+  const [pinRecord, setPinRecord] = useState<QuickPinRecord | undefined>(() =>
+    getQuickPinForUid(me.uid)
+  );
+  const [pinFormOpen, setPinFormOpen] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
   const autoTriggeredRef = useRef(false);
 
   const userIsShift = isShiftStaff(me);
@@ -94,17 +107,15 @@ export function AbsenView({
   const shiftOptions = userIsShift && !fixedShift ? getShiftOptionsForUser(me) : [];
   const showShiftPicker = userIsShift && !fixedShift && kind === 'Masuk';
 
-  useEffect(() => {
-    let active = true;
-    void checkBiometricSupport().then((res) => {
-      if (!active) return;
-      setBioSupported(res.available);
-      setBioHint(res.reason ?? null);
-    });
-    return () => {
-      active = false;
-    };
+  const refreshBioSupport = useCallback(async () => {
+    const res = await checkBiometricSupport();
+    setBioSupported(res.available);
+    setBioHint(res.reason ?? null);
   }, []);
+
+  useEffect(() => {
+    void refreshBioSupport();
+  }, [refreshBioSupport]);
 
   useEffect(() => {
     const fixed = getFixedShift(me);
@@ -118,6 +129,9 @@ export function AbsenView({
       setShiftSel('Pagi');
     }
     setBioRecord(getBiometricForUid(me.uid));
+    setPinRecord(getQuickPinForUid(me.uid));
+    setPinFormOpen(false);
+    setPinInput('');
     setBioFeedback(null);
     autoTriggeredRef.current = false;
   }, [me]);
@@ -240,7 +254,55 @@ export function AbsenView({
     removeBiometricForUid(me.uid);
     setBioRecord(undefined);
     setBioFeedback({
-      text: 'Sidik jari / biometrik dihapus dari HP ini. Anda tetap bisa absen dengan ID Personalia.',
+      text: 'Sidik jari / biometrik dihapus dari HP ini. Anda tetap bisa absen dengan PIN Cepat atau ID Personalia.',
+      isWarning: false,
+    });
+  };
+
+  const handleCopyAppUrlForChrome = async () => {
+    const url = typeof window !== 'undefined' ? window.location.origin : '';
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setBioFeedback({
+        text: 'Link disalin! Buka Google Chrome, tempel link ini, lalu pilih menu ⋮ → "Instal aplikasi / Tambahkan ke layar utama" agar sidik jari HP aktif.',
+        isWarning: false,
+      });
+    } catch {
+      setBioFeedback({
+        text: `Buka link ini di Google Chrome lalu Instal Aplikasi: ${url}`,
+        isWarning: false,
+      });
+    }
+  };
+
+  const handleSaveQuickPin = async () => {
+    if (pinBusy) return;
+    setPinBusy(true);
+    setBioFeedback(null);
+    try {
+      const res = await saveQuickPinForUser(me, pinInput);
+      if (!res.ok) {
+        setBioFeedback({ text: res.message, isWarning: true });
+        return;
+      }
+      setPinRecord(res.record);
+      setPinFormOpen(false);
+      setPinInput('');
+      setBioFeedback({
+        text: `✓ PIN Cepat berhasil disimpan untuk ${me.n} (ID ${me.uid}). Bisa langsung dipakai untuk login cepat di APK ini.`,
+        isWarning: false,
+      });
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleRemoveQuickPin = () => {
+    removeQuickPinForUid(me.uid);
+    setPinRecord(undefined);
+    setBioFeedback({
+      text: 'PIN Cepat dihapus dari HP ini.',
       isWarning: false,
     });
   };
@@ -634,20 +696,44 @@ export function AbsenView({
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={bioBusy || bioSupported === false}
-              onClick={() => void handleRegisterBiometric()}
-              className="flex-1 min-w-[160px] min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              style={{ backgroundColor: 'var(--ks-accent)' }}
-            >
-              <Fingerprint className="h-4 w-4 shrink-0" />
-              {bioBusy
-                ? 'Menunggu scan…'
-                : bioRecord
-                  ? 'Daftarkan Ulang'
-                  : 'Aktifkan Sidik Jari'}
-            </button>
+            {bioSupported !== false ? (
+              <button
+                type="button"
+                disabled={bioBusy}
+                onClick={() => void handleRegisterBiometric()}
+                className="flex-1 min-w-[160px] min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{ backgroundColor: 'var(--ks-accent)' }}
+              >
+                <Fingerprint className="h-4 w-4 shrink-0" />
+                {bioBusy
+                  ? 'Menunggu scan…'
+                  : bioRecord
+                    ? 'Daftarkan Ulang'
+                    : 'Aktifkan Sidik Jari'}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAppUrlForChrome()}
+                  className="flex-1 min-w-[155px] min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: 'var(--ks-accent)' }}
+                >
+                  <Copy className="h-4 w-4 shrink-0" />
+                  Salin Link ke Chrome
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void refreshBioSupport()}
+                  aria-label="Cek ulang sensor sidik jari"
+                  className="min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                  Cek Ulang
+                </button>
+              </>
+            )}
 
             {bioRecord && (
               <button
@@ -663,6 +749,88 @@ export function AbsenView({
                 <Trash2 className="h-3.5 w-3.5 shrink-0" />
                 Hapus
               </button>
+            )}
+          </div>
+
+          {/* Quick PIN Fallback — works on every Android APK WebView & browser */}
+          <div className="mt-4 pt-3.5 border-t space-y-2.5" style={{ borderColor: 'var(--ks-line)' }}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--ks-ink)' }}>
+                  <KeyRound className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ks-gold)' }} />
+                  PIN Cepat (Alternatif untuk Semua HP &amp; APK)
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+                  {pinRecord
+                    ? `Aktif di HP ini untuk ID ${me.uid}. Masuk cepat cukup pakai 4–6 angka.`
+                    : 'Buat PIN 4–6 angka agar bisa login cepat meski APK belum membuka sensor sidik jari.'}
+                </p>
+              </div>
+              {pinRecord && !pinFormOpen && (
+                <button
+                  type="button"
+                  onClick={handleRemoveQuickPin}
+                  aria-label="Hapus PIN Cepat"
+                  className="shrink-0 h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer"
+                  style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-warn)' }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {!pinFormOpen ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPinFormOpen(true);
+                  setPinInput('');
+                  setBioFeedback(null);
+                }}
+                className="w-full min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[var(--ks-bg)]"
+                style={{ borderColor: 'var(--ks-gold)', color: 'var(--ks-accent)' }}
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                {pinRecord ? 'Ubah PIN Cepat' : 'Buat PIN Cepat (4–6 Angka)'}
+              </button>
+            ) : (
+              <div className="flex items-stretch gap-2">
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="PIN 4–6 angka"
+                  aria-label="PIN Cepat 4 sampai 6 angka"
+                  className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border text-sm font-semibold tracking-widest tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--ks-accent)]/35"
+                  style={{
+                    backgroundColor: 'var(--ks-bg)',
+                    borderColor: 'var(--ks-line)',
+                    color: 'var(--ks-ink)',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={pinBusy}
+                  onClick={() => void handleSaveQuickPin()}
+                  className="px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  style={{ backgroundColor: 'var(--ks-ok)' }}
+                >
+                  {pinBusy ? 'Simpan…' : 'Simpan'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinFormOpen(false);
+                    setPinInput('');
+                  }}
+                  className="px-2.5 min-h-[40px] rounded-xl border text-xs font-semibold cursor-pointer"
+                  style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-mut)' }}
+                >
+                  Batal
+                </button>
+              </div>
             )}
           </div>
 

@@ -4,8 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { ClinicHeader } from './components/ClinicHeader';
+import { AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
 import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
 import { AppUpdateManager } from './components/AppUpdateManager';
 import { AbsenView } from './components/AbsenView';
@@ -13,6 +12,15 @@ import { JadwalPoliView } from './components/JadwalPoliView';
 import { StaffView } from './components/StaffView';
 import { RekapView } from './components/RekapView';
 import { LokasiRadiusView } from './components/LokasiRadiusView';
+import { DashboardRoute, MobileDashboardHome } from './components/MobileDashboardHome';
+import { RiwayatCardsView } from './components/RiwayatCardsView';
+import { BottomNavBar } from './components/BottomNavBar';
+import {
+  PersonalSlipBisyarahView,
+  ProfilView,
+  ReadOnlyJadwalView,
+} from './components/PersonalExtrasViews';
+import { TarifKendaraanCard } from './components/TarifKendaraanCard';
 import {
   AttendanceKind,
   AttendanceLog,
@@ -152,7 +160,7 @@ export default function App() {
   const [isCheckingDb, setIsCheckingDb] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TabKey>('a');
+  const [dashboardRoute, setDashboardRoute] = useState<DashboardRoute>('home');
   const [logsLoadedForUid, setLogsLoadedForUid] = useState<string | null>(null);
   const [autoAbsenPending, setAutoAbsenPending] = useState(false);
   const [initialAbsenFeedback, setInitialAbsenFeedback] = useState<{
@@ -373,7 +381,7 @@ export default function App() {
     setLogs([]);
     saveStoredLogs([]);
     setMe(found);
-    setActiveTab('a');
+    setDashboardRoute('home');
     setLogsLoadedForUid(null);
     setAutoAbsenPending(!requiresPassword);
     setInitialAbsenFeedback(null);
@@ -392,11 +400,11 @@ export default function App() {
     setLogs([]);
     saveStoredLogs([]);
     setMe(found);
-    setActiveTab('a');
+    setDashboardRoute('home');
     setLogsLoadedForUid(null);
     setAutoAbsenPending(false);
     setInitialAbsenFeedback({
-      text: `✓ Login sidik jari berhasil sebagai ${found.n} (ID ${found.uid}). Halaman absensi siap digunakan.`,
+      text: `✓ Login berhasil sebagai ${found.n} (ID ${found.uid}).`,
       isWarning: false,
     });
     try {
@@ -417,7 +425,7 @@ export default function App() {
       return next;
     });
     setMe(member);
-    setActiveTab('a');
+    setDashboardRoute('absen');
     setLogsLoadedForUid(null);
     setAutoAbsenPending(false);
     setInitialAbsenFeedback(feedback ?? null);
@@ -432,7 +440,7 @@ export default function App() {
     setLogs([]);
     saveStoredLogs([]);
     setMe(null);
-    setActiveTab('a');
+    setDashboardRoute('home');
     setLogsLoadedForUid(null);
     setAutoAbsenPending(false);
     setInitialAbsenFeedback(null);
@@ -441,6 +449,15 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
+  };
+
+  const handleNavigate = (route: DashboardRoute) => {
+    if (!userIsAdmin && (route === 'staff' || route === 'rekap' || route === 'lokasi')) {
+      setDashboardRoute('home');
+      return;
+    }
+    setDashboardRoute(route);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveStaff = async (member: StaffMember): Promise<void> => {
@@ -1296,56 +1313,90 @@ export default function App() {
       ) : (
         <div
           className="min-h-screen flex flex-col"
-          style={{ backgroundColor: 'var(--ks-bg)', color: 'var(--ks-ink)' }}
+          style={{
+            backgroundColor: isDark ? 'var(--ks-bg)' : '#eef8f5',
+            color: 'var(--ks-ink)',
+          }}
         >
-          <ClinicHeader
-            now={now}
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
-          />
-
-          <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 -mt-9 pb-12">
-            {userIsAdmin && (
-              <nav
-                aria-label="Menu utama"
-                className="flex gap-1.5 p-1.5 rounded-2xl border shadow-lg mb-4 overflow-x-auto"
-                style={{
-                  backgroundColor: 'var(--ks-card)',
-                  borderColor: 'var(--ks-line)',
-                  boxShadow: '0 6px 20px rgba(7, 46, 28, 0.14)',
-                }}
-              >
-                {TABS.map((tab) => {
-                  const active = activeTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setActiveTab(tab.key)}
-                      className="flex-1 min-w-[88px] min-h-[44px] px-3 rounded-xl text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ks-gold)]"
-                      style={{
-                        backgroundColor: active ? 'var(--ks-accent)' : 'transparent',
-                        color: active ? '#ffffff' : 'var(--ks-mut)',
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
+          <main
+            className={`flex-1 w-full mx-auto px-4 sm:px-6 pt-4 pb-28 ${
+              dashboardRoute === 'rekap' ||
+              dashboardRoute === 'staff' ||
+              dashboardRoute === 'lokasi' ||
+              dashboardRoute === 'absen' ||
+              (userIsAdmin && dashboardRoute === 'jadwal')
+                ? 'max-w-5xl'
+                : 'max-w-lg'
+            }`}
+          >
+            {/* Compact Admin Management Switcher when inside Admin Tools */}
+            {userIsAdmin &&
+              (dashboardRoute === 'staff' ||
+                dashboardRoute === 'rekap' ||
+                dashboardRoute === 'lokasi' ||
+                dashboardRoute === 'jadwal') && (
+                <div className="mb-4 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('home')}
+                    aria-label="Kembali ke Beranda"
+                    className="h-10 w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--ks-card)',
+                      borderColor: 'var(--ks-line)',
+                      color: 'var(--ks-ink)',
+                    }}
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  <nav
+                    aria-label="Menu admin"
+                    className="flex-1 flex gap-1.5 p-1 rounded-2xl border overflow-x-auto"
+                    style={{
+                      backgroundColor: 'var(--ks-card)',
+                      borderColor: 'var(--ks-line)',
+                    }}
+                  >
+                    {TABS.filter((t) => t.key !== 'a').map((tab) => {
+                      const routeKey: DashboardRoute =
+                        tab.key === 'j'
+                          ? 'jadwal'
+                          : tab.key === 's'
+                            ? 'staff'
+                            : tab.key === 'r'
+                              ? 'rekap'
+                              : 'lokasi';
+                      const active = dashboardRoute === routeKey;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => handleNavigate(routeKey)}
+                          className="flex-1 min-w-[82px] min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          style={{
+                            backgroundColor: active ? '#1b4e5f' : 'transparent',
+                            color: active ? '#ffffff' : 'var(--ks-mut)',
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
+              )}
 
             {syncError && (
               <div
                 role="alert"
-                className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 text-sm leading-relaxed"
+                className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 text-xs sm:text-sm leading-relaxed"
                 style={{
                   backgroundColor: 'color-mix(in srgb, var(--ks-warn) 14%, var(--ks-card))',
                   borderColor: 'var(--ks-warn)',
                   color: 'var(--ks-warn)',
                 }}
               >
-                <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                <div className="flex items-start gap-2.5 flex-1 min-w-[200px]">
                   <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
                   <span>{syncError}</span>
                 </div>
@@ -1353,43 +1404,132 @@ export default function App() {
                   type="button"
                   onClick={() => void checkAndConnectFirestore()}
                   disabled={isCheckingDb}
-                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-                  style={{
-                    borderColor: 'var(--ks-warn)',
-                    color: 'var(--ks-warn)',
-                  }}
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[34px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                  style={{ borderColor: 'var(--ks-warn)', color: 'var(--ks-warn)' }}
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${isCheckingDb ? 'animate-spin' : ''}`} />
-                  {isCheckingDb ? 'Memeriksa…' : 'Coba Sambungkan Ulang'}
+                  {isCheckingDb ? 'Memeriksa…' : 'Coba Lagi'}
                 </button>
               </div>
             )}
 
-            {(!userIsAdmin || activeTab === 'a') && (
-              <AbsenView
+            {dashboardRoute === 'home' && (
+              <MobileDashboardHome
                 me={me}
                 now={now}
                 myLogs={myLogs}
-                autoAbsenPending={autoAbsenPending}
-                logsLoaded={logsLoadedForUid === me.uid}
-                initialFeedback={initialAbsenFeedback}
-                onInitialFeedbackConsumed={() => setInitialAbsenFeedback(null)}
-                onAutoAbsenHandled={() => setAutoAbsenPending(false)}
-                onLogout={handleLogout}
-                onSubmitAttendance={handleSubmitAttendance}
-              />
-            )}
-            {userIsAdmin && activeTab === 'j' && (
-              <JadwalPoliView
-                schedule={schedule}
                 serviceInfo={serviceInfo}
-                scheduleRemoteEmpty={scheduleRemoteEmpty}
-                onSaveDay={handleSaveDay}
-                onSaveServiceInfo={handleSaveServiceInfo}
-                onSeedSchedule={handleSeedSchedule}
+                isDark={isDark}
+                onToggleTheme={() => setIsDark((prev) => !prev)}
+                onNavigate={handleNavigate}
               />
             )}
-            {userIsAdmin && activeTab === 's' && (
+
+            {dashboardRoute === 'riwayat' && (
+              <RiwayatCardsView
+                logs={myLogs}
+                title="Riwayat Absensi"
+                subtitle={`${me.n} · ID ${me.uid}`}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'absen' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('home')}
+                    aria-label="Kembali ke Beranda"
+                    className="h-10 w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--ks-card)',
+                      borderColor: 'var(--ks-line)',
+                      color: 'var(--ks-ink)',
+                    }}
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--ks-ink)' }}>
+                    Presensi
+                  </h1>
+                </div>
+                <AbsenView
+                  me={me}
+                  now={now}
+                  myLogs={myLogs}
+                  autoAbsenPending={autoAbsenPending}
+                  logsLoaded={logsLoadedForUid === me.uid}
+                  initialFeedback={initialAbsenFeedback}
+                  onInitialFeedbackConsumed={() => setInitialAbsenFeedback(null)}
+                  onAutoAbsenHandled={() => setAutoAbsenPending(false)}
+                  onLogout={handleLogout}
+                  onSubmitAttendance={handleSubmitAttendance}
+                />
+              </div>
+            )}
+
+            {dashboardRoute === 'bisyarah' && (
+              <PersonalSlipBisyarahView
+                me={me}
+                myLogs={myLogs}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'tarif' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('home')}
+                    aria-label="Kembali ke Beranda"
+                    className="h-10 w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--ks-card)',
+                      borderColor: 'var(--ks-line)',
+                      color: 'var(--ks-ink)',
+                    }}
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--ks-ink)' }}>
+                    Tarif Kendaraan
+                  </h1>
+                </div>
+                <TarifKendaraanCard />
+              </div>
+            )}
+
+            {dashboardRoute === 'profil' && (
+              <ProfilView
+                me={me}
+                isDark={isDark}
+                onToggleTheme={() => setIsDark((prev) => !prev)}
+                onLogout={handleLogout}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'jadwal' &&
+              (userIsAdmin ? (
+                <JadwalPoliView
+                  schedule={schedule}
+                  serviceInfo={serviceInfo}
+                  scheduleRemoteEmpty={scheduleRemoteEmpty}
+                  onSaveDay={handleSaveDay}
+                  onSaveServiceInfo={handleSaveServiceInfo}
+                  onSeedSchedule={handleSeedSchedule}
+                />
+              ) : (
+                <ReadOnlyJadwalView
+                  schedule={schedule}
+                  serviceInfo={serviceInfo}
+                  onBack={() => handleNavigate('home')}
+                />
+              ))}
+
+            {userIsAdmin && dashboardRoute === 'staff' && (
               <StaffView
                 staff={staff}
                 currentUser={me}
@@ -1399,10 +1539,12 @@ export default function App() {
                 onSeedStaff={handleSeedStaff}
               />
             )}
-            {userIsAdmin && activeTab === 'r' && (
+
+            {userIsAdmin && dashboardRoute === 'rekap' && (
               <RekapView logs={logs} staff={staff} onClearLogs={handleClearLogs} />
             )}
-            {userIsAdmin && activeTab === 'l' && (
+
+            {userIsAdmin && dashboardRoute === 'lokasi' && (
               <LokasiRadiusView
                 settings={locationSettings}
                 points={locationPoints}
@@ -1415,6 +1557,12 @@ export default function App() {
               />
             )}
           </main>
+
+          <BottomNavBar
+            activeRoute={dashboardRoute}
+            isAdminUser={userIsAdmin}
+            onNavigate={handleNavigate}
+          />
         </div>
       )}
     </>

@@ -1,0 +1,399 @@
+import {
+  Banknote,
+  Bell,
+  Calendar,
+  Car,
+  ChevronRight,
+  Clock,
+  FileText,
+  Fingerprint,
+  MapPin,
+  Moon,
+  Sun,
+  Users,
+  ClipboardCheck,
+} from 'lucide-react';
+import {
+  AttendanceLog,
+  ClinicServiceInfo,
+  StaffMember,
+  formatDateId,
+  isActiveOpenCheckIn,
+  isAdmin,
+  isIzinLog,
+  isSameLocalDate,
+} from '../data/clinicData';
+
+export type DashboardRoute =
+  | 'home'
+  | 'absen'
+  | 'riwayat'
+  | 'jadwal'
+  | 'tarif'
+  | 'bisyarah'
+  | 'profil'
+  | 'staff'
+  | 'rekap'
+  | 'lokasi';
+
+interface MobileDashboardHomeProps {
+  me: StaffMember;
+  now: Date;
+  myLogs: AttendanceLog[];
+  serviceInfo: ClinicServiceInfo;
+  isDark: boolean;
+  onToggleTheme: () => void;
+  onNavigate: (route: DashboardRoute) => void;
+}
+
+function getInitials(name: string): string {
+  const parts = name
+    .replace(/[^a-zA-Z\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'KS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export function MobileDashboardHome({
+  me,
+  now,
+  myLogs,
+  serviceInfo,
+  isDark,
+  onToggleTheme,
+  onNavigate,
+}: MobileDashboardHomeProps) {
+  const admin = isAdmin(me);
+  const lastLog = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
+  const openCheckIn = isActiveOpenCheckIn(lastLog, now.getTime());
+  const isIzinToday = Boolean(
+    lastLog &&
+      isIzinLog(lastLog) &&
+      lastLog.ts &&
+      isSameLocalDate(new Date(lastLog.ts), now)
+  );
+  const isCheckedOutToday = Boolean(
+    !openCheckIn &&
+      !isIzinToday &&
+      lastLog &&
+      lastLog.k === 'Pulang' &&
+      lastLog.ts &&
+      isSameLocalDate(new Date(lastLog.ts), now)
+  );
+
+  let statusHeading = 'Belum Masuk';
+  let statusAction = 'Ketuk absen masuk';
+  if (openCheckIn) {
+    statusHeading = 'Sudah Masuk';
+    statusAction = 'Ketuk absen pulang';
+  } else if (isIzinToday) {
+    statusHeading = 'Sedang Izin';
+    statusAction = 'Lihat status absensi';
+  } else if (isCheckedOutToday) {
+    statusHeading = 'Sudah Pulang';
+    statusAction = 'Lihat riwayat hari ini';
+  }
+
+  const menuItems: Array<{
+    key: string;
+    label: string;
+    bg: string;
+    color: string;
+    icon: typeof Clock;
+    onClick: () => void;
+  }> = admin
+    ? [
+        {
+          key: 'riwayat',
+          label: 'Riwayat',
+          bg: '#f3e8ff',
+          color: '#7e22ce',
+          icon: Clock,
+          onClick: () => onNavigate('riwayat'),
+        },
+        {
+          key: 'staff',
+          label: 'Staf',
+          bg: '#cffafe',
+          color: '#0e7490',
+          icon: Users,
+          onClick: () => onNavigate('staff'),
+        },
+        {
+          key: 'rekap',
+          label: 'Rekap',
+          bg: '#dcfce7',
+          color: '#0f766e',
+          icon: FileText,
+          onClick: () => onNavigate('rekap'),
+        },
+        {
+          key: 'lokasi',
+          label: 'Lokasi',
+          bg: '#dbeafe',
+          color: '#1d4ed8',
+          icon: MapPin,
+          onClick: () => onNavigate('lokasi'),
+        },
+        {
+          key: 'jadwal',
+          label: 'Jadwal',
+          bg: '#dcfce7',
+          color: '#16a34a',
+          icon: Calendar,
+          onClick: () => onNavigate('jadwal'),
+        },
+        {
+          key: 'bisyarah',
+          label: 'Slip Bisyarah',
+          bg: '#dcfce7',
+          color: '#15803d',
+          icon: Banknote,
+          onClick: () => onNavigate('rekap'),
+        },
+        {
+          key: 'tarif',
+          label: 'Tarif Mobil',
+          bg: '#fef3c7',
+          color: '#d97706',
+          icon: Car,
+          onClick: () => onNavigate('tarif'),
+        },
+        {
+          key: 'profil',
+          label: 'Sidik Jari',
+          bg: '#fce7f3',
+          color: '#be185d',
+          icon: Fingerprint,
+          onClick: () => onNavigate('profil'),
+        },
+      ]
+    : [
+        {
+          key: 'riwayat',
+          label: 'Riwayat',
+          bg: '#f3e8ff',
+          color: '#7e22ce',
+          icon: Clock,
+          onClick: () => onNavigate('riwayat'),
+        },
+        {
+          key: 'izin',
+          label: 'Izin',
+          bg: '#dcfce7',
+          color: '#0f766e',
+          icon: FileText,
+          onClick: () => onNavigate('absen'),
+        },
+        {
+          key: 'jadwal',
+          label: 'Jadwal',
+          bg: '#dcfce7',
+          color: '#16a34a',
+          icon: Calendar,
+          onClick: () => onNavigate('jadwal'),
+        },
+        {
+          key: 'bisyarah',
+          label: 'Slip Bisyarah',
+          bg: '#dcfce7',
+          color: '#15803d',
+          icon: Banknote,
+          onClick: () => onNavigate('bisyarah'),
+        },
+        {
+          key: 'tarif',
+          label: 'Tarif Mobil',
+          bg: '#fef3c7',
+          color: '#d97706',
+          icon: Car,
+          onClick: () => onNavigate('tarif'),
+        },
+        {
+          key: 'profil',
+          label: 'Sidik Jari',
+          bg: '#e0f2fe',
+          color: '#0284c7',
+          icon: Fingerprint,
+          onClick: () => onNavigate('profil'),
+        },
+        {
+          key: 'absen',
+          label: 'Presensi',
+          bg: '#ede9fe',
+          color: '#6d28d9',
+          icon: ClipboardCheck,
+          onClick: () => onNavigate('absen'),
+        },
+      ];
+
+  return (
+    <div className="space-y-6 pb-6">
+      {/* Top Profile Header */}
+      <header className="flex items-center justify-between gap-3 pt-1">
+        <button
+          type="button"
+          onClick={() => onNavigate('profil')}
+          className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+        >
+          <div
+            className="h-12 w-12 rounded-full flex items-center justify-center font-bold text-base shrink-0 shadow-sm"
+            style={{ backgroundColor: '#d9ecc0', color: '#1b3d28' }}
+          >
+            {getInitials(me.n)}
+          </div>
+          <div className="min-w-0">
+            <div
+              className="font-bold text-base leading-tight truncate"
+              style={{ color: 'var(--ks-ink)' }}
+            >
+              {me.n}
+            </div>
+            <div className="text-xs mt-0.5 truncate" style={{ color: 'var(--ks-mut)' }}>
+              {me.r}
+            </div>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Mode terang' : 'Mode gelap'}
+            className="h-10 w-10 rounded-full border flex items-center justify-center cursor-pointer shadow-sm"
+            style={{
+              backgroundColor: 'var(--ks-card)',
+              borderColor: 'var(--ks-line)',
+              color: 'var(--ks-ink)',
+            }}
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('jadwal')}
+            aria-label="Info klinik"
+            className="relative h-10 w-10 rounded-full border flex items-center justify-center cursor-pointer shadow-sm"
+            style={{
+              backgroundColor: 'var(--ks-card)',
+              borderColor: 'var(--ks-line)',
+              color: 'var(--ks-ink)',
+            }}
+          >
+            <Bell className="h-4 w-4" />
+            <span className="absolute top-2 right-2.5 h-2 w-2 rounded-full bg-[#ef4444]" />
+          </button>
+        </div>
+      </header>
+
+      {/* Hero Status Absensi Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate(isCheckedOutToday ? 'riwayat' : 'absen')}
+        className="w-full rounded-[22px] p-5 sm:p-6 text-left text-white relative overflow-hidden shadow-lg transition-transform active:scale-[0.99] cursor-pointer"
+        style={{
+          background: 'linear-gradient(135deg, #1b4e5f 0%, #245b6c 65%, #2a6576 100%)',
+          boxShadow: '0 10px 24px rgba(27, 78, 95, 0.28)',
+        }}
+      >
+        <div
+          className="absolute -right-6 -top-6 h-36 w-36 rounded-full"
+          style={{ backgroundColor: 'rgba(255,255,255,0.06)' }}
+        />
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold tracking-[0.08em] uppercase text-white/80">
+              Status Absensi
+            </div>
+            <div className="mt-1.5 text-2xl sm:text-[1.75rem] font-bold tracking-tight leading-tight">
+              {statusHeading}
+            </div>
+            <div className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-white/95">
+              <span>{statusAction}</span>
+              <ChevronRight className="h-4 w-4" />
+            </div>
+          </div>
+
+          <div
+            className="h-14 w-14 sm:h-16 sm:w-16 rounded-full flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'rgba(255,255,255,0.14)' }}
+          >
+            <Clock className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
+          </div>
+        </div>
+      </button>
+
+      {/* Pastel 4-Column Menu Grid */}
+      <div className="grid grid-cols-4 gap-x-2.5 gap-y-4">
+        {menuItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={item.onClick}
+              className="flex flex-col items-center gap-2 group cursor-pointer focus-visible:outline-none"
+            >
+              <div
+                className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center shadow-sm transition-transform group-active:scale-95"
+                style={{ backgroundColor: item.bg, color: item.color }}
+              >
+                <Icon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={2} />
+              </div>
+              <span
+                className="text-[11px] sm:text-xs font-medium text-center leading-tight"
+                style={{ color: 'var(--ks-ink)' }}
+              >
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Info Terbaru */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold" style={{ color: 'var(--ks-ink)' }}>
+            Info Terbaru
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('jadwal')}
+            className="text-xs font-semibold cursor-pointer"
+            style={{ color: isDark ? 'var(--ks-gold-soft)' : '#1b4e5f' }}
+          >
+            Lihat Semua
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('jadwal')}
+          className="w-full text-left rounded-2xl border p-4 shadow-sm transition-transform active:scale-[0.99] cursor-pointer"
+          style={{
+            backgroundColor: 'var(--ks-card)',
+            borderColor: 'var(--ks-line)',
+            borderLeftWidth: '5px',
+            borderLeftColor: '#3b82f6',
+            boxShadow: '0 4px 14px rgba(15, 31, 22, 0.05)',
+          }}
+        >
+          <div className="text-sm sm:text-base font-bold" style={{ color: 'var(--ks-ink)' }}>
+            {serviceInfo.judul}
+          </div>
+          <p className="mt-1 text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+            {serviceInfo.layanan}
+            {serviceInfo.catatan ? ` · ${serviceInfo.catatan}` : ''}
+          </p>
+          <div className="mt-2.5 text-[11px] tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+            {formatDateId(now)}
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+}
