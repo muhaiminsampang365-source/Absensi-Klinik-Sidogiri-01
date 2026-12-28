@@ -108,9 +108,9 @@ export function LokasiRadiusView({
 
   const handleSaveGlobal = async () => {
     const parsedMaxAcc = Number(maxAccInput);
-    if (!Number.isFinite(parsedMaxAcc) || parsedMaxAcc < 20 || parsedMaxAcc > 5000) {
+    if (!Number.isFinite(parsedMaxAcc) || parsedMaxAcc < 1 || parsedMaxAcc > 10000) {
       setFeedback({
-        text: 'Toleransi akurasi GPS harus antara 20 hingga 5.000 meter.',
+        text: 'Toleransi akurasi GPS harus antara 1 hingga 10.000 meter.',
         isError: true,
       });
       return;
@@ -209,8 +209,8 @@ export function LokasiRadiusView({
       });
       return;
     }
-    if (!Number.isFinite(radius) || radius < 10 || radius > 50000) {
-      setFeedback({ text: 'Radius harus antara 10 hingga 50.000 meter.', isError: true });
+    if (!Number.isFinite(radius) || radius < 1 || radius > 100000) {
+      setFeedback({ text: 'Radius harus berupa angka antara 1 hingga 100.000 meter.', isError: true });
       return;
     }
 
@@ -379,7 +379,7 @@ export function LokasiRadiusView({
             </div>
             <p className="mt-0.5 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
               {enabled
-                ? 'Aktif: staf harus berada di dalam salah satu radius lokasi yang diizinkan. Tombol Izin tetap bebas tanpa lokasi.'
+                ? 'Aktif: absen Masuk di luar radius otomatis DITOLAK dan menampilkan jarak menuju gerbang klinik. Tombol Izin tetap bebas tanpa lokasi.'
                 : 'Nonaktif: semua staf, petugas, Admin, dan Kabag tetap bisa absen walaupun GPS dimatikan.'}
             </p>
           </div>
@@ -416,9 +416,9 @@ export function LokasiRadiusView({
               <input
                 id="global-acc"
                 type="number"
-                min={20}
-                max={5000}
-                step={10}
+                min={1}
+                max={10000}
+                step={1}
                 value={maxAccInput}
                 onChange={(e) => setMaxAccInput(e.target.value)}
                 className="w-24 min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold tabular-nums"
@@ -513,6 +513,7 @@ export function LokasiRadiusView({
         <div className="space-y-4">
           {formOpen && (
             <form
+              noValidate
               onSubmit={(e) => void handleSubmitPoint(e)}
               className="rounded-xl border p-4 space-y-3.5"
               style={{
@@ -605,23 +606,27 @@ export function LokasiRadiusView({
 
               <div>
                 <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--ks-ink)' }}>
-                  Radius (meter)
+                  Radius (meter) — bebas ketik angka mandiri
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="number"
-                    min={10}
-                    max={50000}
-                    step={10}
+                    min={1}
+                    max={100000}
+                    step={1}
                     value={radiusInput}
                     onChange={(e) => setRadiusInput(e.target.value)}
-                    className="w-28 min-h-[40px] px-3 rounded-xl border text-sm font-semibold tabular-nums"
+                    placeholder="Contoh: 35, 125, 450"
+                    className="w-32 min-h-[40px] px-3 rounded-xl border text-sm font-semibold tabular-nums"
                     style={{
                       backgroundColor: 'var(--ks-card)',
                       borderColor: 'var(--ks-line)',
                       color: 'var(--ks-ink)',
                     }}
                   />
+                  <span className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+                    Pilihan cepat (opsional):
+                  </span>
                   {RADIUS_PRESETS.map((preset) => {
                     const active = Number(radiusInput) === preset;
                     return (
@@ -641,6 +646,9 @@ export function LokasiRadiusView({
                     );
                   })}
                 </div>
+                <p className="mt-1 text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+                  Admin bebas mengatur angka radius sendiri (misal 15 m, 35 m, 125 m, 450 m) tanpa terikat tombol pilihan di atas.
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -696,6 +704,16 @@ export function LokasiRadiusView({
               </strong>{' '}
               Jarak Anda: <strong className="tabular-nums">{distanceResult.distance} m</strong> (maks.{' '}
               {distanceResult.radiusMeters} m · akurasi ±{distanceResult.accuracy} m).
+              {!distanceResult.inside && (
+                <>
+                  {' '}
+                  Perlu mendekat sekitar{' '}
+                  <strong className="tabular-nums">
+                    {Math.max(1, distanceResult.distance - distanceResult.radiusMeters)} m
+                  </strong>{' '}
+                  lagi — silakan masuk ke gerbang klinik untuk bisa absen.
+                </>
+              )}
             </div>
           )}
 

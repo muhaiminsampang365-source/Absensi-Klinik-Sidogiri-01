@@ -116,7 +116,7 @@ export const INITIAL_LOCATION_SETTINGS: LocationSettings = {
   lng: CLINIC_LOCATION.lng,
   radiusMeters: CLINIC_LOCATION.radiusMeters,
   maxAccuracyMeters: CLINIC_LOCATION.maxAccuracyMeters,
-  enabled: false,
+  enabled: true,
   allowDesktopNoGps: true,
 };
 
@@ -912,11 +912,11 @@ export function normalizeLocationSettings(raw: unknown): LocationSettings {
     lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : CLINIC_LOCATION.lat,
     lng: Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : CLINIC_LOCATION.lng,
     radiusMeters:
-      Number.isFinite(radius) && radius >= 10 && radius <= 50000
+      Number.isFinite(radius) && radius >= 1 && radius <= 100000
         ? Math.round(radius)
         : CLINIC_LOCATION.radiusMeters,
     maxAccuracyMeters:
-      Number.isFinite(maxAcc) && maxAcc >= 20 && maxAcc <= 5000
+      Number.isFinite(maxAcc) && maxAcc >= 1 && maxAcc <= 10000
         ? Math.round(maxAcc)
         : CLINIC_LOCATION.maxAccuracyMeters,
     enabled: Boolean(obj.enabled),
@@ -952,7 +952,7 @@ export function normalizeLocationPoint(id: string, name: string, raw: unknown): 
   if (!Number.isFinite(lat) || lat < -90 || lat > 90) return null;
   if (!Number.isFinite(lng) || lng < -180 || lng > 180) return null;
   const safeRadius =
-    Number.isFinite(radius) && radius >= 10 && radius <= 50000
+    Number.isFinite(radius) && radius >= 1 && radius <= 100000
       ? Math.round(radius)
       : CLINIC_LOCATION.radiusMeters;
   return {
@@ -1071,30 +1071,41 @@ export async function checkLocationRadius(
           return;
         }
 
-        let nearestPoint = targets[0];
-        let nearestDistance = Infinity;
+        const distances: Array<{ point: LocationPoint; distance: number }> = [];
         for (const pt of targets) {
           const d = calculateDistanceMeters(latitude, longitude, pt.lat, pt.lng);
           if (d <= pt.radiusMeters) {
             resolve({ ok: true, matchedPoint: pt });
             return;
           }
-          if (d < nearestDistance) {
-            nearestDistance = d;
-            nearestPoint = pt;
-          }
+          distances.push({ point: pt, distance: d });
         }
+
+        distances.sort((a, b) => a.distance - b.distance);
+        const nearest = distances[0];
+        const nearestDist = Math.round(nearest.distance);
+        const remaining = Math.max(1, Math.round(nearest.distance - nearest.point.radiusMeters));
+        const othersText =
+          distances.length > 1
+            ? ` Lokasi lain yang diizinkan: ${distances
+                .slice(1, 4)
+                .map(
+                  (item) =>
+                    `${item.point.name} (${Math.round(item.distance)} m, radius ${item.point.radiusMeters} m)`
+                )
+                .join(' · ')}.`
+            : '';
 
         resolve({
           ok: false,
-          message: `Anda di luar radius lokasi yang diizinkan. Terdekat: ${nearestPoint.name} (${Math.round(nearestDistance)} m, maks. ${nearestPoint.radiusMeters} m).`,
+          message: `Absen masuk ditolak — Anda berada di luar radius lokasi. Jarak Anda saat ini ${nearestDist} m dari ${nearest.point.name} (batas radius ${nearest.point.radiusMeters} m, perlu mendekat sekitar ${remaining} m lagi). Silakan masuk ke gerbang klinik lalu coba absen kembali.${othersText}`,
         });
       },
       (err) => {
         const msg =
           err.code === err.PERMISSION_DENIED
-            ? 'Izin lokasi ditolak. Aktifkan izin lokasi di HP/browser karena pembatasan radius sedang aktif.'
-            : 'Gagal membaca lokasi GPS. Pastikan GPS HP aktif lalu coba lagi.';
+            ? 'Absen masuk ditolak — izin lokasi ditolak. Aktifkan izin lokasi di HP/browser lalu masuk ke gerbang klinik untuk absen.'
+            : 'Absen masuk ditolak — gagal membaca lokasi GPS. Aktifkan GPS HP lalu masuk ke gerbang klinik dan coba kembali.';
         resolve({ ok: false, message: msg });
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }

@@ -73,7 +73,7 @@ export function LocationMapPicker({
 }: LocationMapPickerProps) {
   const safeLat = isValidLatLng(lat, lng) ? lat : CLINIC_LOCATION.lat;
   const safeLng = isValidLatLng(lat, lng) ? lng : CLINIC_LOCATION.lng;
-  const safeRadius = Number.isFinite(radiusMeters) && radiusMeters >= 10 ? radiusMeters : 150;
+  const safeRadius = Number.isFinite(radiusMeters) && radiusMeters >= 1 ? radiusMeters : 150;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);

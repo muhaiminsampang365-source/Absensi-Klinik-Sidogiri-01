@@ -125,11 +125,6 @@ export default function App() {
     loadStoredStaffLocations()
   );
 
-  const [logs, setLogs] = useState<AttendanceLog[]>(() => loadStoredLogs());
-  const [dbReady, setDbReady] = useState(false);
-  const [isCheckingDb, setIsCheckingDb] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
-
   const [me, setMe] = useState<StaffMember | null>(() => {
     try {
       const savedUid = localStorage.getItem(STORAGE_KEYS.session);
@@ -140,6 +135,22 @@ export default function App() {
       return null;
     }
   });
+
+  const [logs, setLogs] = useState<AttendanceLog[]>(() => {
+    try {
+      const savedUid = localStorage.getItem(STORAGE_KEYS.session);
+      if (!savedUid) return [];
+      const found = loadStoredStaff().find((s) => s.uid === savedUid) ?? null;
+      if (!found) return [];
+      const cached = loadStoredLogs();
+      return isAdmin(found) ? cached : cached.filter((l) => l.n === found.n);
+    } catch {
+      return [];
+    }
+  });
+  const [dbReady, setDbReady] = useState(false);
+  const [isCheckingDb, setIsCheckingDb] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabKey>('a');
   const [logsLoadedForUid, setLogsLoadedForUid] = useState<string | null>(null);
@@ -359,6 +370,8 @@ export default function App() {
       return false;
     }
 
+    setLogs([]);
+    saveStoredLogs([]);
     setMe(found);
     setActiveTab('a');
     setLogsLoadedForUid(null);
@@ -376,6 +389,8 @@ export default function App() {
     const found = findStaffByLogin(uid);
     if (!found) return false;
 
+    setLogs([]);
+    saveStoredLogs([]);
     setMe(found);
     setActiveTab('a');
     setLogsLoadedForUid(null);
@@ -396,6 +411,11 @@ export default function App() {
     member: StaffMember,
     feedback?: { text: string; isWarning: boolean }
   ) => {
+    setLogs((prev) => {
+      const next = prev.filter((l) => l.n === member.n);
+      saveStoredLogs(next);
+      return next;
+    });
     setMe(member);
     setActiveTab('a');
     setLogsLoadedForUid(null);
@@ -409,6 +429,8 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setLogs([]);
+    saveStoredLogs([]);
     setMe(null);
     setActiveTab('a');
     setLogsLoadedForUid(null);
@@ -612,7 +634,7 @@ export default function App() {
       }
     }
 
-    if (kind !== 'Izin' && !isAdmin(me) && locationSettings.enabled) {
+    if (kind === 'Masuk' && !isAdmin(me) && locationSettings.enabled) {
       const allowedPoints = getAllowedLocationsForStaff(
         me.uid,
         locationPoints,
@@ -886,7 +908,7 @@ export default function App() {
       }
     }
 
-    if (kind !== 'Izin' && locationSettings.enabled) {
+    if (kind === 'Masuk' && locationSettings.enabled) {
       const allowedPoints = getAllowedLocationsForStaff(
         staffMember.uid,
         locationPoints,
