@@ -20,6 +20,7 @@ import {
   AttendanceLog,
   FULL_MONTH_NAMES_ID,
   StaffMember,
+  getCustomPiketSummaryText,
   isAdmin,
 } from '../data/clinicData';
 import {
@@ -345,13 +346,19 @@ export function JadwalPiketView({
             Total Jadwal Piket
           </div>
           <div className="mt-1 text-3xl font-bold tabular-nums">{totalDays} hari</div>
-          <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-white/90">
-            <span>Pagi: 07.00–14.00</span>
-            <span>·</span>
-            <span>Sore: 14.00–21.00</span>
-            <span>·</span>
-            <span>Malam: 21.00–07.00</span>
-          </div>
+          {getCustomPiketSummaryText(me.uid) ? (
+            <div className="mt-2 text-xs text-white/95 leading-relaxed">
+              {getCustomPiketSummaryText(me.uid)}
+            </div>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-white/90">
+              <span>Pagi: 07.00–14.00</span>
+              <span>·</span>
+              <span>Sore: 14.00–21.00</span>
+              <span>·</span>
+              <span>Malam: 21.00–07.00</span>
+            </div>
+          )}
         </div>
 
         {!mySchedule ? (
@@ -643,6 +650,11 @@ export function JadwalPiketView({
                           >
                             {entry.shift.label} ({entry.shift.range})
                           </span>
+                          {getCustomPiketSummaryText(entry.uid) && (
+                            <span className="text-[10px] font-medium" style={{ color: 'var(--ks-ok)' }}>
+                              · Tanpa potong bisyarah
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -805,6 +817,7 @@ export function JadwalPiketView({
                       </div>
                       <div className="text-[10px] font-normal" style={{ color: 'var(--ks-mut)' }}>
                         {row.role}
+                        {getCustomPiketSummaryText(row.uid) ? ' · 1–2 jam' : ''}
                       </div>
                     </td>
                     {DAYS_IN_JAN_2027.map((d) => {

@@ -1,4 +1,10 @@
-import { AttendanceLog, isIzinLog, normalizePersonName, pad2 } from './clinicData';
+import {
+  AttendanceLog,
+  CUSTOM_PIKET_SLOTS_BY_UID,
+  isIzinLog,
+  normalizePersonName,
+  pad2,
+} from './clinicData';
 
 export type PiketCode = 'P' | 'S' | 'M';
 
@@ -438,7 +444,7 @@ export const JAN_2027_PIKET_SCHEDULES: readonly StaffPiketSchedule[] = [
     uid: '14410477',
     name: 'dr. Ery Ardiana',
     role: 'Piket Banat',
-    group: 'Shift Potong Bisyarah',
+    group: 'Dokter',
     expectedTotal: 6,
     days: buildDays([
       [5, 'M'],
@@ -453,7 +459,7 @@ export const JAN_2027_PIKET_SCHEDULES: readonly StaffPiketSchedule[] = [
     uid: '14410478',
     name: 'Indah Wijayanti Amd.Keb',
     role: 'Piket Banat',
-    group: 'Shift Potong Bisyarah',
+    group: 'Perawat',
     expectedTotal: 17,
     days: buildDays([
       ...buildRange(1, 4, 'M'),
@@ -787,8 +793,20 @@ export function evaluatePiketAttendanceForDate(
     const code = sched.days[day];
     if (!code) continue;
 
-    const shift = PIKET_SHIFT_INFO[code];
-    const startTs = new Date(year, month, day, shift.startHour, 0, 0, 0).getTime();
+    const baseShift = PIKET_SHIFT_INFO[code];
+    const customSlot = CUSTOM_PIKET_SLOTS_BY_UID[sched.uid]?.[code];
+    const shift: PiketShiftMeta = customSlot
+      ? {
+          ...baseShift,
+          label: customSlot.label,
+          range: customSlot.range,
+          startHour: Math.floor(customSlot.startMin / 60),
+          endHour: Math.floor(customSlot.endMin / 60),
+        }
+      : baseShift;
+    const startH = customSlot ? Math.floor(customSlot.startMin / 60) : baseShift.startHour;
+    const startM = customSlot ? customSlot.startMin % 60 : 0;
+    const startTs = new Date(year, month, day, startH, startM, 0, 0).getTime();
     const graceTs = startTs + 10 * 60 * 1000;
     const windowStart = startTs - 4 * 60 * 60 * 1000;
     const windowEnd = startTs + 14 * 60 * 60 * 1000;

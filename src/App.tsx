@@ -101,6 +101,7 @@ import {
   formatLogDateOnly,
   formatLogTime,
   getAllowedLocationsForStaff,
+  getCustomPiketSlotForDate,
   getFixedShift,
   getShiftDeltaMinutes,
   isActiveOpenCheckIn,
@@ -1192,12 +1193,18 @@ export default function App() {
 
       if (kind === 'Masuk') {
         const nowMin = current.getHours() * 60 + current.getMinutes();
-        const lateMinutes = Math.max(0, nowMin - 480);
+        const customSlot = getCustomPiketSlotForDate(me.uid, current);
+        const startMin = customSlot ? customSlot.startMin : 480;
+        const lateMinutes = Math.max(0, nowMin - startMin);
+        const prefix = customSlot ? `${customSlot.label} · ` : '';
         if (lateMinutes > 0) {
           const lateLabel = formatLateMinutes(lateMinutes);
-          status = `Telat ${lateLabel} (tidak mengurangi)`;
+          status = `${prefix}Telat ${lateLabel} (tidak mengurangi)`;
           warn = true;
-          feedbackSuffix = ` Telat ${lateLabel} (tidak mengurangi bisyarah).`;
+          feedbackSuffix = ` ${customSlot ? `${customSlot.label} (${customSlot.range}) · ` : ''}Telat ${lateLabel} (tidak mengurangi bisyarah).`;
+        } else if (customSlot) {
+          status = `${customSlot.label} · Tepat waktu (tidak mengurangi)`;
+          feedbackSuffix = ` ${customSlot.label} (${customSlot.range}) · tidak mengurangi bisyarah.`;
         }
       } else if (hasOpenCheckIn && lastMine?.ts) {
         const durationMinutes = Math.max(
@@ -1560,12 +1567,18 @@ export default function App() {
 
       if (kind === 'Masuk') {
         const nowMin = current.getHours() * 60 + current.getMinutes();
-        const lateMinutes = Math.max(0, nowMin - 480);
+        const customSlot = getCustomPiketSlotForDate(staffMember.uid, current);
+        const startMin = customSlot ? customSlot.startMin : 480;
+        const lateMinutes = Math.max(0, nowMin - startMin);
+        const prefix = customSlot ? `${customSlot.label} · ` : '';
         if (lateMinutes > 0) {
           const lateLabel = formatLateMinutes(lateMinutes);
-          statusText = `Telat ${lateLabel} (tidak mengurangi)`;
+          statusText = `${prefix}Telat ${lateLabel} (tidak mengurangi)`;
           isWarning = true;
-          message = `${fullDateLabel} · Telat ${lateLabel} (tidak mengurangi bisyarah)`;
+          message = `${fullDateLabel} · ${customSlot ? `${customSlot.label} (${customSlot.range}) · ` : ''}Telat ${lateLabel} (tidak mengurangi bisyarah)`;
+        } else if (customSlot) {
+          statusText = `${customSlot.label} · Tepat waktu (tidak mengurangi)`;
+          message = `${fullDateLabel} · ${customSlot.label} (${customSlot.range}) · tidak mengurangi bisyarah`;
         }
       } else {
         checkOutTs = current.getTime();

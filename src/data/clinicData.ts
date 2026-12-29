@@ -187,6 +187,193 @@ export const PETUGAS_SHIFTS: readonly ShiftKey[] = [
   'Petugas Malam',
 ];
 
+/**
+ * Custom minimum GPS radius (in meters) for specific staff members.
+ * dr. Ery Ardiana & Indah Wijayanti (Piket Banat) may check in/out up to 300 meters.
+ */
+export const CUSTOM_RADIUS_BY_UID: Record<string, number> = {
+  '14410477': 300, // dr. Ery Ardiana (Piket Banat)
+  '14410478': 300, // Indah Wijayanti Amd.Keb (Piket Banat)
+};
+
+export interface CustomPiketSlot {
+  label: string;
+  startMin: number; // minutes from 00:00
+  endMin: number; // minutes from 00:00
+  range: string;
+  durationMinutes: number;
+  dayOfWeek?: number; // 0 = Minggu, 1 = Senin, ..., 5 = Jumat
+}
+
+/**
+ * Specific 1-2 hour duty rules for doctors & nurses whose piket does NOT reduce bisyarah.
+ */
+export const CUSTOM_PIKET_SLOTS_BY_UID: Record<
+  string,
+  Partial<Record<'P' | 'S' | 'M', CustomPiketSlot>>
+> = {
+  '14371261': {
+    // dr. Taufik
+    P: {
+      label: 'Pagi',
+      startMin: 10 * 60,
+      endMin: 12 * 60,
+      range: '10.00–12.00 WIB',
+      durationMinutes: 120,
+    },
+    M: {
+      label: 'Malam',
+      startMin: 20 * 60 + 30,
+      endMin: 22 * 60,
+      range: '20.30–22.00 WIB',
+      durationMinutes: 90,
+    },
+  },
+  '14380205': {
+    // dr. Gatot (selalu malam)
+    M: {
+      label: 'Malam',
+      startMin: 20 * 60,
+      endMin: 22 * 60,
+      range: '20.00–22.00 WIB',
+      durationMinutes: 120,
+    },
+  },
+  '14410477': {
+    // dr. Ery Ardiana (Piket Banat, radius 300 m)
+    M: {
+      label: 'Piket Banat',
+      startMin: 19 * 60,
+      endMin: 21 * 60,
+      range: '19.00–21.00 WIB',
+      durationMinutes: 120,
+    },
+  },
+  '14410478': {
+    // Indah Wijayanti Amd.Keb (Piket Banat, radius 300 m)
+    M: {
+      label: 'Piket Banat',
+      startMin: 19 * 60,
+      endMin: 21 * 60,
+      range: '19.00–21.00 WIB',
+      durationMinutes: 120,
+    },
+  },
+  '14391614': {
+    // Romly Amd.Kep (Piket Daerah)
+    M: {
+      label: 'Piket Daerah',
+      startMin: 20 * 60 + 30,
+      endMin: 22 * 60,
+      range: '20.30–22.00 WIB',
+      durationMinutes: 90,
+    },
+  },
+  '14430300': {
+    // Ahyan Fadly Amd.Kep (Piket Daerah)
+    M: {
+      label: 'Piket Daerah',
+      startMin: 20 * 60 + 30,
+      endMin: 22 * 60,
+      range: '20.30–22.00 WIB',
+      durationMinutes: 90,
+    },
+  },
+  '14422544': {
+    // H. Walid Amd.Kep (khusus hari Senin)
+    S: {
+      label: 'Piket Senin',
+      startMin: 14 * 60,
+      endMin: 16 * 60,
+      range: '14.00–16.00 WIB',
+      durationMinutes: 120,
+      dayOfWeek: 1,
+    },
+  },
+  '14400045': {
+    // Darmawan S.Kep., Ns (khusus hari Jumat)
+    S: {
+      label: 'Piket Jumat',
+      startMin: 14 * 60,
+      endMin: 16 * 60,
+      range: '14.00–16.00 WIB',
+      durationMinutes: 120,
+      dayOfWeek: 5,
+    },
+  },
+};
+
+export function getCustomPiketSlotForDate(
+  uid: string | undefined,
+  date: Date
+): CustomPiketSlot | null {
+  if (!uid) return null;
+  const slotsMap = CUSTOM_PIKET_SLOTS_BY_UID[uid];
+  if (!slotsMap) return null;
+  const entries = Object.values(slotsMap).filter((s): s is CustomPiketSlot => Boolean(s));
+  if (entries.length === 0) return null;
+
+  // Match day-of-week restriction first (e.g. Walid Senin, Darmawan Jumat)
+  const day = date.getDay();
+  const hasDayRestriction = entries.some((s) => s.dayOfWeek !== undefined);
+  if (hasDayRestriction) {
+    return entries.find((s) => s.dayOfWeek === day) ?? null;
+  }
+
+  if (entries.length === 1) return entries[0];
+
+  // Pick nearest start time (e.g. dr. Taufik Pagi 10:00 vs Malam 20:30)
+  const nowMin = date.getHours() * 60 + date.getMinutes();
+  let best = entries[0];
+  let bestDist = Math.abs(nowMin - best.startMin);
+  for (const s of entries.slice(1)) {
+    const dist = Math.abs(nowMin - s.startMin);
+    if (dist < bestDist) {
+      best = s;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+export function getCustomPiketSummaryText(uid: string | undefined): string | null {
+  if (!uid) return null;
+  switch (uid) {
+    case '14371261':
+      return 'Pagi 10.00–12.00 · Malam 20.30–22.00 WIB · Tidak mengurangi bisyarah';
+    case '14380205':
+      return 'Malam 20.00–22.00 WIB · Tidak mengurangi bisyarah';
+    case '14410477':
+    case '14410478':
+      return 'Piket Banat 19.00–21.00 WIB · Radius 300 m · Tidak mengurangi bisyarah';
+    case '14391614':
+    case '14430300':
+      return 'Piket Daerah 20.30–22.00 WIB · Tidak mengurangi bisyarah';
+    case '14422544':
+      return 'Khusus Senin 14.00–16.00 WIB · Tidak mengurangi bisyarah';
+    case '14400045':
+      return 'Khusus Jumat 14.00–16.00 WIB · Tidak mengurangi bisyarah';
+    default:
+      return null;
+  }
+}
+
+export function getRequiredMinutesForLog(
+  log: AttendanceLog,
+  member?: StaffMember | null
+): number {
+  const uid = log.uid ?? member?.uid;
+  if (uid && CUSTOM_PIKET_SLOTS_BY_UID[uid]) {
+    const slot = log.ts
+      ? getCustomPiketSlotForDate(uid, new Date(log.ts))
+      : Object.values(CUSTOM_PIKET_SLOTS_BY_UID[uid])[0] ?? null;
+    if (slot) return slot.durationMinutes;
+  }
+  const resolvedShift = log.sh ?? getFixedShift(member ?? null);
+  const shiftHours = resolvedShift && SHIFTS[resolvedShift] ? SHIFTS[resolvedShift].h : 8;
+  return shiftHours * 60;
+}
+
 export const ROLE_OPTIONS: readonly string[] = [
   'Dokter Umum',
   'Dokter Gigi',
@@ -486,9 +673,7 @@ export function buildBisyarahSummary(
     if (log.k === 'Masuk') {
       entry.hadirCount += 1;
       const member = log.uid ? staffByUid.get(log.uid) : undefined;
-      const resolvedShift = log.sh ?? getFixedShift(member ?? null);
-      const shiftHours = resolvedShift && SHIFTS[resolvedShift] ? SHIFTS[resolvedShift].h : 8;
-      entry.requiredMinutes += shiftHours * 60;
+      entry.requiredMinutes += getRequiredMinutesForLog(log, member);
       openMasukByKey.set(entry.key, log);
     } else if (log.k === 'Pulang') {
       entry.pulangCount += 1;
@@ -1271,14 +1456,23 @@ export function getAllowedLocationsForStaff(
   assignments: StaffLocationMap,
   fallback: LocationSettings
 ): LocationPoint[] {
+  const minRadius = CUSTOM_RADIUS_BY_UID[uid] ?? 0;
+  const applyCustomRadius = (list: LocationPoint[]): LocationPoint[] =>
+    minRadius > 0
+      ? list.map((p) => ({
+          ...p,
+          radiusMeters: Math.max(p.radiusMeters, minRadius),
+        }))
+      : list;
+
   const activePoints = points.filter((p) => p.active);
   const assignedIds = assignments[uid] ?? [];
   if (assignedIds.length > 0 && activePoints.length > 0) {
     const allowed = activePoints.filter((p) => assignedIds.includes(p.id));
-    if (allowed.length > 0) return allowed;
+    if (allowed.length > 0) return applyCustomRadius(allowed);
   }
-  if (activePoints.length > 0) return activePoints;
-  return [
+  if (activePoints.length > 0) return applyCustomRadius(activePoints);
+  return applyCustomRadius([
     {
       id: 'utama',
       name: 'Klinik Pratama Sidogiri',
@@ -1287,7 +1481,7 @@ export function getAllowedLocationsForStaff(
       radiusMeters: fallback.radiusMeters,
       active: true,
     },
-  ];
+  ]);
 }
 
 export async function checkLocationRadius(

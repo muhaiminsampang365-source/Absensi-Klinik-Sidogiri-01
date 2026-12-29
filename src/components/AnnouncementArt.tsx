@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   Megaphone,
+  Share2,
   Trash2,
   Volume2,
   X,
@@ -163,17 +164,17 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-async function downloadAnnouncementPng(
+async function renderAnnouncementPng(
   item: AnnouncementItem,
   themeMeta: AnnouncementThemeMeta
-): Promise<boolean> {
+): Promise<{ blob: Blob; dataUrl: string; filename: string } | null> {
   const W = 1080;
   const H = 1350;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return false;
+  if (!ctx) return null;
 
   // Soft ivory background
   ctx.fillStyle = '#faf8f2';
@@ -331,15 +332,24 @@ async function downloadAnnouncementPng(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 32);
-
+  const filename = `pengumuman-${safeSlug || 'klinik'}.png`;
   const dataUrl = canvas.toDataURL('image/png');
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png')
+  );
+  if (!blob) return null;
+  return { blob, dataUrl, filename };
+}
+
+function triggerFileDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = `pengumuman-${safeSlug || 'klinik'}.png`;
+  link.href = url;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  return true;
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 interface AnnouncementHeroCardProps {
@@ -366,6 +376,11 @@ export function AnnouncementHeroCard({
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [logoError, setLogoError] = useState(false);
+  const [savedCard, setSavedCard] = useState<{
+    blob: Blob;
+    dataUrl: string;
+    filename: string;
+  } | null>(null);
 
   const isImportant = item.priority === 'penting';
   const themeMeta = getAnnouncementThemeMeta(item);
@@ -391,15 +406,36 @@ export function AnnouncementHeroCard({
     }
   };
 
+  const handleShareCard = async (card: { blob: Blob; filename: string }) => {
+    try {
+      const file = new File([card.blob], card.filename, { type: 'image/png' });
+      const nav = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (nav.share && (!nav.canShare || nav.canShare({ files: [file] }))) {
+        await nav.share({
+          files: [file],
+          title: item.title,
+          text: `${item.title} — Klinik Pratama Sidogiri`,
+        });
+        return true;
+      }
+    } catch {
+      // User canceled or WebView blocked share — fall back gracefully
+    }
+    return false;
+  };
+
   const handleDownloadCard = async () => {
     if (downloading) return;
     setDownloading(true);
     try {
-      const ok = await downloadAnnouncementPng(item, themeMeta);
-      if (ok) {
-        setDownloaded(true);
-        window.setTimeout(() => setDownloaded(false), 2200);
-      }
+      const card = await renderAnnouncementPng(item, themeMeta);
+      if (!card) return;
+      triggerFileDownload(card.blob, card.filename);
+      setSavedCard(card);
+      setDownloaded(true);
+      window.setTimeout(() => setDownloaded(false), 2400);
     } finally {
       setDownloading(false);
     }
@@ -602,18 +638,80 @@ export function AnnouncementHeroCard({
               {downloaded ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  Tersimpan
+                  Siap Disimpan
                 </>
               ) : (
                 <>
                   <Download className="h-3.5 w-3.5" />
-                  {downloading ? 'Menyiapkan…' : 'Unduh Kartu'}
+                  {downloading ? 'Menyiapkan…' : 'Simpan / Unduh'}
                 </>
               )}
             </button>
           </div>
         )}
       </div>
+
+      {/* Mobile / WebView Gallery-Save & Share Modal */}
+      {savedCard && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Simpan Kartu Pengumuman ke Galeri"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSavedCard(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl border p-4 space-y-3"
+            style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-bold" style={{ color: 'var(--ks-ink)' }}>
+                Simpan ke Galeri / Bagikan
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setSavedCard(null)}
+                className="h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer"
+                style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-mut)' }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="rounded-2xl overflow-hidden border bg-black/5" style={{ borderColor: 'var(--ks-line)' }}>
+              <img
+                src={savedCard.dataUrl}
+                alt={`Kartu pengumuman ${item.title}`}
+                className="w-full max-h-[55vh] object-contain"
+              />
+            </div>
+            <p className="text-[11px] leading-relaxed text-center" style={{ color: 'var(--ks-mut)' }}>
+              Di HP, <strong>tekan &amp; tahan gambar</strong> di atas lalu pilih <strong>Simpan ke Galeri</strong>, atau tekan tombol <strong>Bagikan</strong> untuk mengirim ke WhatsApp / Google Foto.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleShareCard(savedCard)}
+                className="flex-1 min-h-[42px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{ backgroundColor: themeMeta.solid }}
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                Bagikan / Galeri
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerFileDownload(savedCard.blob, savedCard.filename)}
+                className="min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Unduh PNG
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </article>
   );
 }

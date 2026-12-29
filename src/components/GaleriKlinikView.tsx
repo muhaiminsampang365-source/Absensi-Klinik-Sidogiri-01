@@ -6,6 +6,7 @@ import {
   Download,
   ImagePlus,
   Images,
+  Share2,
   Trash2,
   Upload,
   X,
@@ -145,14 +146,40 @@ export function GaleriKlinikView({
     }
   };
 
-  const handleDownload = (photo: GalleryPhoto) => {
+  const handleDownload = async (photo: GalleryPhoto) => {
+    const safeName =
+      photo.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'foto-klinik';
+    const filename = `${safeName}.jpg`;
     const a = document.createElement('a');
     a.href = photo.dataUrl;
-    const safeName = photo.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'foto-klinik';
-    a.download = `${safeName}.jpg`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  };
+
+  const handleSharePhoto = async (photo: GalleryPhoto) => {
+    try {
+      const resp = await fetch(photo.dataUrl);
+      const blob = await resp.blob();
+      const safeName =
+        photo.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'foto-klinik';
+      const file = new File([blob], `${safeName}.jpg`, { type: 'image/jpeg' });
+      const nav = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (nav.share && (!nav.canShare || nav.canShare({ files: [file] }))) {
+        await nav.share({
+          files: [file],
+          title: photo.title,
+          text: `${photo.title} — Galeri Klinik Pratama Sidogiri`,
+        });
+        return;
+      }
+    } catch {
+      // fall through to download
+    }
+    void handleDownload(photo);
   };
 
   return (
@@ -178,7 +205,9 @@ export function GaleriKlinikView({
               Galeri Klinik
             </h1>
             <p className="text-xs truncate" style={{ color: 'var(--ks-mut)' }}>
-              Dokumentasi kegiatan &amp; fasilitas Klinik Pratama Sidogiri
+              {adminUser
+                ? 'Hanya Admin & Kabag yang dapat mengunggah foto'
+                : 'Dokumentasi resmi · Unggah khusus Admin & Kabag'}
             </p>
           </div>
         </div>
@@ -482,15 +511,24 @@ export function GaleriKlinikView({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--ks-line)' }}>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--ks-line)' }}>
                 <button
                   type="button"
-                  onClick={() => handleDownload(activePhoto)}
-                  className="flex-1 min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => void handleSharePhoto(activePhoto)}
+                  className="flex-1 min-w-[130px] min-h-[40px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: '#1b4e5f' }}
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Bagikan / Galeri
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownload(activePhoto)}
+                  className="min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Simpan Foto
+                  Unduh
                 </button>
                 {adminUser && (
                   <button
