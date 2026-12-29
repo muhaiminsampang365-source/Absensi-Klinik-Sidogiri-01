@@ -10,6 +10,7 @@ import {
   calculateLogDeduction,
   exportLogsToCsv,
   exportLogsToExcel,
+  formatHoursMinutes,
   formatLateMinutes,
   formatMonthKeyId,
   formatRupiah,
@@ -93,6 +94,8 @@ export function RekapView({
     let potongan = 0;
     let bersih = 0;
     let deductibleMinutes = 0;
+    let requiredMinutes = 0;
+    let actualMinutes = 0;
     for (const row of payrollAll) {
       hadir += row.hadirCount;
       izin += row.izinCount;
@@ -100,8 +103,19 @@ export function RekapView({
       potongan += row.potongan;
       bersih += row.bisyarahBersih;
       deductibleMinutes += row.deductibleMinutes;
+      requiredMinutes += row.requiredMinutes;
+      actualMinutes += row.actualMinutes;
     }
-    return { hadir, izin, kotor, potongan, bersih, deductibleMinutes };
+    return {
+      hadir,
+      izin,
+      kotor,
+      potongan,
+      bersih,
+      deductibleMinutes,
+      requiredMinutes,
+      actualMinutes,
+    };
   }, [payrollAll]);
 
   const filteredPayroll = useMemo(() => {
@@ -123,14 +137,18 @@ export function RekapView({
     let kotor = 0;
     let potongan = 0;
     let bersih = 0;
+    let requiredMinutes = 0;
+    let actualMinutes = 0;
     for (const row of filteredPayroll) {
       hadir += row.hadirCount;
       izin += row.izinCount;
       kotor += row.bisyarahKotor;
       potongan += row.potongan;
       bersih += row.bisyarahBersih;
+      requiredMinutes += row.requiredMinutes;
+      actualMinutes += row.actualMinutes;
     }
-    return { hadir, izin, kotor, potongan, bersih };
+    return { hadir, izin, kotor, potongan, bersih, requiredMinutes, actualMinutes };
   }, [filteredPayroll]);
 
   const summary = useMemo(() => {
@@ -275,6 +293,9 @@ export function RekapView({
             <span className="text-xs tabular-nums" style={{ color: 'var(--ks-mut)' }}>
               {payrollTotals.izin} izin
             </span>
+          </div>
+          <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+            Piket: <strong style={{ color: 'var(--ks-ink)' }}>{formatHoursMinutes(payrollTotals.actualMinutes)}</strong> / wajib {formatHoursMinutes(payrollTotals.requiredMinutes)}
           </div>
         </div>
         <div>
@@ -448,6 +469,12 @@ export function RekapView({
                     Izin
                   </th>
                   <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                    Wajib Piket
+                  </th>
+                  <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                    Jam Piket
+                  </th>
+                  <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
                     Kotor
                   </th>
                   <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
@@ -461,7 +488,7 @@ export function RekapView({
               <tbody>
                 {filteredPayroll.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
+                    <td colSpan={9} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
                       Tidak ada data bisyarah untuk filter saat ini.
                     </td>
                   </tr>
@@ -488,6 +515,22 @@ export function RekapView({
                       </td>
                       <td className="py-3 px-2 text-center tabular-nums font-medium" style={{ color: row.izinCount > 0 ? 'var(--ks-gold)' : 'var(--ks-mut)' }}>
                         {row.izinCount}
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap text-xs sm:text-sm" style={{ color: 'var(--ks-mut)' }}>
+                        {row.requiredMinutes > 0 ? formatHoursMinutes(row.requiredMinutes) : '—'}
+                      </td>
+                      <td
+                        className="py-3 px-2 text-right tabular-nums whitespace-nowrap font-semibold text-xs sm:text-sm"
+                        style={{
+                          color:
+                            row.actualMinutes === 0
+                              ? 'var(--ks-mut)'
+                              : row.actualMinutes < row.requiredMinutes
+                                ? 'var(--ks-warn)'
+                                : 'var(--ks-ok)',
+                        }}
+                      >
+                        {row.actualMinutes > 0 ? formatHoursMinutes(row.actualMinutes) : '—'}
                       </td>
                       <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap text-xs sm:text-sm" style={{ color: 'var(--ks-ink)' }}>
                         {formatRupiah(row.bisyarahKotor)}
@@ -530,6 +573,16 @@ export function RekapView({
                     <td className="py-3 px-2 text-center tabular-nums" style={{ color: 'var(--ks-gold)' }}>
                       {visiblePayrollTotals.izin}
                     </td>
+                    <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                      {visiblePayrollTotals.requiredMinutes > 0
+                        ? formatHoursMinutes(visiblePayrollTotals.requiredMinutes)
+                        : '—'}
+                    </td>
+                    <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-accent)' }}>
+                      {visiblePayrollTotals.actualMinutes > 0
+                        ? formatHoursMinutes(visiblePayrollTotals.actualMinutes)
+                        : '—'}
+                    </td>
                     <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-ink)' }}>
                       {formatRupiah(visiblePayrollTotals.kotor)}
                     </td>
@@ -545,7 +598,7 @@ export function RekapView({
             </table>
           </div>
           <p className="mt-3 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
-            Rumus potongan shift (7/8/10 jam): proporsional per menit keterlambatan atau kurang jam terhadap nominal bisyarah per hadir. Staf non-shift dan <strong>Izin</strong> tidak dikenai potongan.
+            Rumus potongan shift (7/8/10 jam, termasuk Sopir &amp; Petugas Shift): proporsional per menit keterlambatan atau kurang jam terhadap nominal bisyarah per hadir. Staf non-shift dan <strong>Izin</strong> tidak dikenai potongan.
           </p>
         </>
       ) : (

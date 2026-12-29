@@ -11,6 +11,8 @@ import {
   isPetugasStaff,
   isShiftStaff,
 } from '../data/clinicData';
+import { AvatarMap } from '../utils/mediaStorage';
+import { StaffAvatar } from './StaffAvatar';
 
 type ScheduleType = 'reguler' | 'nurse' | 'petugas' | 'Sopir Pagi' | 'Sopir Sore';
 
@@ -18,6 +20,7 @@ interface StaffViewProps {
   staff: StaffMember[];
   currentUser: StaffMember;
   staffRemoteEmpty: boolean;
+  avatars?: AvatarMap;
   onSaveStaff: (member: StaffMember) => Promise<void>;
   onDeleteStaff: (uid: string) => Promise<void>;
   onSeedStaff: () => Promise<void>;
@@ -45,6 +48,7 @@ export function StaffView({
   staff,
   currentUser,
   staffRemoteEmpty,
+  avatars,
   onSaveStaff,
   onDeleteStaff,
   onSeedStaff,
@@ -342,9 +346,9 @@ export function StaffView({
               >
                 <option value="reguler">Reguler (tepat waktu &le; 08.00)</option>
                 <option value="nurse">Shift Perawat (Pagi/Siang/Malam)</option>
-                <option value="petugas">Shift Petugas (8 jam)</option>
-                <option value="Sopir Pagi">Sopir Pagi (07.00–15.00)</option>
-                <option value="Sopir Sore">Sopir Sore (15.00–23.00)</option>
+                <option value="petugas">Shift Petugas (Pagi/Sore 8 jam · Malam 10 jam)</option>
+                <option value="Sopir Pagi">Sopir Pagi (07.00–15.00 · 8 jam)</option>
+                <option value="Sopir Sore">Sopir Sore (15.00–23.00 · 8 jam)</option>
               </select>
             </div>
           </div>
@@ -463,12 +467,22 @@ export function StaffView({
                     style={{ borderColor: 'var(--ks-line)' }}
                   >
                     <td className="py-3 px-2">
-                      <div className="font-medium" style={{ color: 'var(--ks-ink)' }}>
-                        {s.n}
-                      </div>
-                      <div className="text-xs tabular-nums" style={{ color: 'var(--ks-mut)' }}>
-                        ID {s.uid}
-                        {isAdmin(s) && ' · Admin'}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <StaffAvatar
+                          name={s.n}
+                          photoUrl={avatars?.[s.uid]}
+                          sizeClass="h-9 w-9"
+                          textClass="text-xs"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-medium truncate" style={{ color: 'var(--ks-ink)' }}>
+                            {s.n}
+                          </div>
+                          <div className="text-xs tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+                            ID {s.uid}
+                            {isAdmin(s) && ' · Admin'}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-2" style={{ color: 'var(--ks-mut)' }}>

@@ -9,6 +9,7 @@ import {
   Compass,
   FileText,
   Fingerprint,
+  Images,
   MapPin,
   Megaphone,
   MessageSquarePlus,
@@ -20,7 +21,9 @@ import {
   ClipboardCheck,
 } from 'lucide-react';
 import { AnnouncementItem, formatShortDateTimeId } from '../data/communityData';
-import { GeometricStarAccent } from './AnnouncementArt';
+import { GeometricStarAccent, getAnnouncementThemeMeta } from './AnnouncementArt';
+import { AvatarMap } from '../utils/mediaStorage';
+import { StaffAvatar } from './StaffAvatar';
 import {
   AttendanceLog,
   ClinicServiceInfo,
@@ -48,7 +51,8 @@ export type DashboardRoute =
   | 'falak'
   | 'pengumuman'
   | 'bukber'
-  | 'usulan';
+  | 'usulan'
+  | 'galeri';
 
 interface MobileDashboardHomeProps {
   me: StaffMember;
@@ -58,20 +62,10 @@ interface MobileDashboardHomeProps {
   latestAnnouncement?: AnnouncementItem | null;
   unreadAnnouncementsCount?: number;
   showMenuLabels?: boolean;
+  avatars?: AvatarMap;
   isDark: boolean;
   onToggleTheme: () => void;
   onNavigate: (route: DashboardRoute) => void;
-}
-
-function getInitials(name: string): string {
-  const parts = name
-    .replace(/[^a-zA-Z\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return 'KS';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 export function MobileDashboardHome({
@@ -82,6 +76,7 @@ export function MobileDashboardHome({
   latestAnnouncement,
   unreadAnnouncementsCount = 0,
   showMenuLabels = true,
+  avatars,
   isDark,
   onToggleTheme,
   onNavigate,
@@ -223,6 +218,14 @@ export function MobileDashboardHome({
           onClick: () => onNavigate('usulan'),
         },
         {
+          key: 'galeri',
+          label: 'Galeri Klinik',
+          bg: '#ccfbf1',
+          color: '#0f766e',
+          icon: Images,
+          onClick: () => onNavigate('galeri'),
+        },
+        {
           key: 'pengaturan',
           label: 'Pengaturan',
           bg: '#f1f5f9',
@@ -313,6 +316,14 @@ export function MobileDashboardHome({
           onClick: () => onNavigate('tarif'),
         },
         {
+          key: 'galeri',
+          label: 'Galeri Klinik',
+          bg: '#ccfbf1',
+          color: '#0f766e',
+          icon: Images,
+          onClick: () => onNavigate('galeri'),
+        },
+        {
           key: 'pengaturan',
           label: 'Pengaturan',
           bg: '#f1f5f9',
@@ -347,12 +358,12 @@ export function MobileDashboardHome({
           onClick={() => onNavigate('profil')}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
         >
-          <div
-            className="h-12 w-12 rounded-full flex items-center justify-center font-bold text-base shrink-0 shadow-sm"
-            style={{ backgroundColor: '#d9ecc0', color: '#1b3d28' }}
-          >
-            {getInitials(me.n)}
-          </div>
+          <StaffAvatar
+            name={me.n}
+            photoUrl={avatars?.[me.uid]}
+            sizeClass="h-12 w-12"
+            textClass="text-base"
+          />
           <div className="min-w-0">
             <div
               className="font-bold text-base leading-tight truncate"
@@ -503,10 +514,7 @@ export function MobileDashboardHome({
               <div
                 className="relative px-4 py-3 text-white overflow-hidden flex items-center justify-between gap-2"
                 style={{
-                  background:
-                    latestAnnouncement.priority === 'penting'
-                      ? 'linear-gradient(135deg, #6f1116 0%, #921921 60%, #b3262e 100%)'
-                      : 'linear-gradient(135deg, #123a47 0%, #1b4e5f 60%, #236578 100%)',
+                  background: getAnnouncementThemeMeta(latestAnnouncement).gradient,
                 }}
               >
                 <GeometricStarAccent className="pointer-events-none absolute -right-4 -top-6 h-24 w-24 text-white" />
@@ -514,7 +522,7 @@ export function MobileDashboardHome({
                   <Megaphone className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">
                     {latestAnnouncement.priority === 'penting'
-                      ? 'Pengumuman Penting'
+                      ? 'Surat Edaran Penting'
                       : 'Pengumuman Terbaru'}
                   </span>
                   {unreadAnnouncementsCount > 0 && (
@@ -522,7 +530,12 @@ export function MobileDashboardHome({
                       <span aria-hidden="true" className="opacity-60">
                         ·
                       </span>
-                      <span className="text-[#fde68a] shrink-0">Baru</span>
+                      <span
+                        className="shrink-0"
+                        style={{ color: getAnnouncementThemeMeta(latestAnnouncement).gold }}
+                      >
+                        Baru
+                      </span>
                     </>
                   )}
                 </div>

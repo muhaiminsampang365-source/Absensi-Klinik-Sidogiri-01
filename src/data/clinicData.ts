@@ -213,7 +213,7 @@ export const SHIFTS: Record<ShiftKey, ShiftDefinition> = {
   'Sopir Sore': { s: 15, h: 8, l: '15.00–23.00' },
   'Petugas Pagi': { s: 7, h: 8, l: '07.00–15.00' },
   'Petugas Sore': { s: 15, h: 8, l: '15.00–23.00' },
-  'Petugas Malam': { s: 23, h: 8, l: '23.00–07.00' },
+  'Petugas Malam': { s: 23, h: 10, l: '23.00–07.00' },
 };
 
 const RAW_USERS: ReadonlyArray<readonly [string, string, string]> = [
@@ -413,6 +413,8 @@ export interface BisyarahStaffSummary {
   hadirCount: number;
   pulangCount: number;
   izinCount: number;
+  requiredMinutes: number;
+  actualMinutes: number;
   lateMinutes: number;
   deficitMinutes: number;
   deductibleMinutes: number;
@@ -429,7 +431,11 @@ export function buildBisyarahSummary(
   const effectiveLogs = policy.autoCheckoutEnabled
     ? withVirtualAutoCheckouts(logs, policy)
     : logs;
+  const sortedLogs = [...effectiveLogs].sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
   const map = new Map<string, BisyarahStaffSummary>();
+  const openMasukByKey = new Map<string, AttendanceLog>();
+  const staffByUid = new Map<string, StaffMember>();
+  for (const s of staffList) staffByUid.set(s.uid, s);
 
   const ensureEntry = (uid: string | undefined, name: string, role: string): BisyarahStaffSummary => {
     const key = normalizePersonName(name) || uid || 'unknown';
@@ -450,6 +456,8 @@ export function buildBisyarahSummary(
       hadirCount: 0,
       pulangCount: 0,
       izinCount: 0,
+      requiredMinutes: 0,
+      actualMinutes: 0,
       lateMinutes: 0,
       deficitMinutes: 0,
       deductibleMinutes: 0,
@@ -469,7 +477,7 @@ export function buildBisyarahSummary(
     }
   }
 
-  for (const log of effectiveLogs) {
+  for (const log of sortedLogs) {
     const entry = ensureEntry(log.uid, log.n, log.r);
     if (isIzinLog(log)) {
       entry.izinCount += 1;
@@ -477,8 +485,26 @@ export function buildBisyarahSummary(
     }
     if (log.k === 'Masuk') {
       entry.hadirCount += 1;
+      const member = log.uid ? staffByUid.get(log.uid) : undefined;
+      const resolvedShift = log.sh ?? getFixedShift(member ?? null);
+      const shiftHours = resolvedShift && SHIFTS[resolvedShift] ? SHIFTS[resolvedShift].h : 8;
+      entry.requiredMinutes += shiftHours * 60;
+      openMasukByKey.set(entry.key, log);
     } else if (log.k === 'Pulang') {
       entry.pulangCount += 1;
+      const durMatch = (log.st || '').match(
+        /Durasi\s+((?:\d+\s*jam(?:\s*\d+\s*menit)?)|(?:\d+\s*menit))/i
+      );
+      if (durMatch) {
+        entry.actualMinutes += parseMinutesFragment(durMatch[1]);
+      } else {
+        const openMasuk = openMasukByKey.get(entry.key);
+        if (openMasuk?.ts && log.ts && log.ts > openMasuk.ts) {
+          const diffMin = Math.floor((log.ts - openMasuk.ts) / 60000);
+          entry.actualMinutes += Math.min(diffMin, 24 * 60);
+        }
+      }
+      openMasukByKey.delete(entry.key);
     }
     const metrics = parseAttendanceMetrics(log);
     if (metrics.potongBisyarah) {
@@ -652,6 +678,13 @@ export function isIzinLog(log: AttendanceLog | null | undefined): boolean {
 
 export function formatDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)} jam ${minutes % 60} menit`;
+}
+
+export function formatHoursMinutes(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m === 0 ? `${h}j` : `${h}j ${m}m`;
 }
 
 export function formatDecimalHours(minutes: number): string {
@@ -1006,22 +1039,25 @@ export function loadStoredStaff(): StaffMember[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
         return ensureRequiredAdmins(
-          parsed.map((s: StaffMember, idx: number) => ({
-            ...s,
-            id: typeof s.id === 'number' ? s.id : idx + 1,
-            order: typeof s.order === 'number' ? s.order : idx + 1,
-            isAdmin: typeof s.isAdmin === 'boolean' ? s.isAdmin : ADMIN_UIDS.includes(s.uid),
-            isShift: typeof s.isShift === 'boolean' ? s.isShift : SHIFT_UIDS.includes(s.uid),
-            fixedShift: s.fixedShift ?? FIXED_SHIFTS[s.uid],
-            shiftGroup:
-              s.shiftGroup ??
-              (SHIFT_UIDS.includes(s.uid) && !FIXED_SHIFTS[s.uid]
-                ? PETUGAS_UIDS.includes(s.uid)
-                  ? 'petugas'
-                  : 'nurse'
-                : undefined),
-            aliasUid: s.aliasUid ?? (s.uid === '14380788' ? '14381218' : undefined),
-          }))
+          parsed.map((s: StaffMember, idx: number) => {
+            const enforcedFixed = FIXED_SHIFTS[s.uid] ?? s.fixedShift;
+            const enforcedPetugas = PETUGAS_UIDS.includes(s.uid);
+            const enforcedShift =
+              SHIFT_UIDS.includes(s.uid) || Boolean(enforcedFixed) || Boolean(s.isShift);
+            return {
+              ...s,
+              id: typeof s.id === 'number' ? s.id : idx + 1,
+              order: typeof s.order === 'number' ? s.order : idx + 1,
+              isAdmin: typeof s.isAdmin === 'boolean' ? s.isAdmin : ADMIN_UIDS.includes(s.uid),
+              isShift: enforcedShift,
+              fixedShift: enforcedFixed,
+              shiftGroup: enforcedPetugas
+                ? 'petugas'
+                : s.shiftGroup ??
+                  (enforcedShift && !enforcedFixed ? 'nurse' : undefined),
+              aliasUid: s.aliasUid ?? (s.uid === '14380788' ? '14381218' : undefined),
+            };
+          })
         );
       }
     }
@@ -1439,6 +1475,8 @@ export function exportLogsToExcel(
     'Bisyarah / Hadir (Rp)',
     'Hadir',
     'Izin',
+    'Jam Wajib Piket',
+    'Jam Piket Aktual',
     'Bisyarah Kotor (Rp)',
     'Menit Kena Potong',
     'Potongan Bisyarah (Rp)',
@@ -1446,6 +1484,8 @@ export function exportLogsToExcel(
   ];
   let totalHadir = 0;
   let totalIzin = 0;
+  let totalRequiredMin = 0;
+  let totalActualMin = 0;
   let totalKotor = 0;
   let totalPotongan = 0;
   let totalBersih = 0;
@@ -1454,6 +1494,8 @@ export function exportLogsToExcel(
   const payrollData = payrollRows.map((row, idx) => {
     totalHadir += row.hadirCount;
     totalIzin += row.izinCount;
+    totalRequiredMin += row.requiredMinutes;
+    totalActualMin += row.actualMinutes;
     totalKotor += row.bisyarahKotor;
     totalPotongan += row.potongan;
     totalBersih += row.bisyarahBersih;
@@ -1465,6 +1507,8 @@ export function exportLogsToExcel(
       row.ratePerHadir,
       row.hadirCount,
       row.izinCount,
+      Number((row.requiredMinutes / 60).toFixed(2)),
+      Number((row.actualMinutes / 60).toFixed(2)),
       row.bisyarahKotor,
       row.deductibleMinutes,
       row.potongan,
@@ -1478,6 +1522,8 @@ export function exportLogsToExcel(
     '',
     totalHadir,
     totalIzin,
+    Number((totalRequiredMin / 60).toFixed(2)),
+    Number((totalActualMin / 60).toFixed(2)),
     totalKotor,
     totalDeductMin,
     totalPotongan,
@@ -1492,6 +1538,8 @@ export function exportLogsToExcel(
     { wch: 20 },
     { wch: 10 },
     { wch: 10 },
+    { wch: 16 },
+    { wch: 16 },
     { wch: 20 },
     { wch: 18 },
     { wch: 22 },

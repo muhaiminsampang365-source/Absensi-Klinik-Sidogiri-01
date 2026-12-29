@@ -74,6 +74,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /user_avatars/{uid} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['uid', 'dataUrl'])
+        && request.resource.data.uid is string
+        && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() <= 200000;
+      allow delete: if true;
+    }
+
+    match /clinic_gallery/{photoId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'title', 'dataUrl', 'createdAt'])
+        && request.resource.data.title is string && request.resource.data.title.size() <= 100
+        && request.resource.data.dataUrl is string && request.resource.data.dataUrl.size() <= 350000;
+      allow delete: if true;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

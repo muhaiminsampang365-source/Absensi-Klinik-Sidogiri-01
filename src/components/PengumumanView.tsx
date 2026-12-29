@@ -13,9 +13,16 @@ import { StaffMember, isAdmin } from '../data/clinicData';
 import {
   AnnouncementItem,
   AnnouncementPriority,
+  AnnouncementTheme,
   formatShortDateTimeId,
 } from '../data/communityData';
-import { AnnouncementHeroCard } from './AnnouncementArt';
+import {
+  ANNOUNCEMENT_THEMES,
+  AnnouncementHeroCard,
+} from './AnnouncementArt';
+
+const DEFAULT_GREETING = "Assalamu'alaikum Wr. Wb.";
+const THEME_ORDER: AnnouncementTheme[] = ['teal', 'emerald', 'crimson', 'gold'];
 
 type AnnouncementFilter = 'all' | AnnouncementPriority;
 
@@ -42,6 +49,9 @@ export function PengumumanView({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [priority, setPriority] = useState<AnnouncementPriority>('normal');
+  const [theme, setTheme] = useState<AnnouncementTheme>('teal');
+  const [refNumber, setRefNumber] = useState('');
+  const [greeting, setGreeting] = useState(DEFAULT_GREETING);
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; isWarning: boolean } | null>(null);
@@ -72,6 +82,9 @@ export function PengumumanView({
     title: title.trim() || 'Judul Pengumuman Baru',
     body: body.trim() || 'Pratinjau isi pengumuman resmi untuk seluruh staf Klinik Pratama Sidogiri.',
     priority,
+    theme,
+    refNumber: refNumber.trim() || undefined,
+    greeting: greeting.trim(),
     authorName: me.n,
     authorUid: me.uid,
     createdAt: nowMs,
@@ -93,6 +106,9 @@ export function PengumumanView({
         title: title.trim().slice(0, 80),
         body: body.trim().slice(0, 300),
         priority,
+        theme,
+        ...(refNumber.trim() ? { refNumber: refNumber.trim().slice(0, 40) } : {}),
+        ...(greeting.trim() ? { greeting: greeting.trim().slice(0, 50) } : { greeting: '' }),
         authorName: me.n,
         authorUid: me.uid,
         createdAt: Date.now(),
@@ -100,6 +116,9 @@ export function PengumumanView({
       setTitle('');
       setBody('');
       setPriority('normal');
+      setTheme('teal');
+      setRefNumber('');
+      setGreeting(DEFAULT_GREETING);
       setFilter('all');
       setFormOpen(false);
       setFeedback({ text: 'Pengumuman berhasil dipublikasikan.', isWarning: false });
@@ -239,24 +258,67 @@ export function PengumumanView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ks-mut)' }}>
+                Nomor Surat (opsional)
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={refNumber}
+                onChange={(e) => setRefNumber(e.target.value)}
+                placeholder="mis. 012/KS/2026"
+                className="w-full min-h-[40px] px-3 rounded-xl border text-xs font-medium tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1b4e5f]/30"
+                style={{
+                  backgroundColor: 'var(--ks-bg)',
+                  borderColor: 'var(--ks-line)',
+                  color: 'var(--ks-ink)',
+                }}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--ks-mut)' }}>
+                Salam Pembuka (opsional)
+              </label>
+              <input
+                type="text"
+                maxLength={50}
+                value={greeting}
+                onChange={(e) => setGreeting(e.target.value)}
+                placeholder="Assalamu'alaikum Wr. Wb."
+                className="w-full min-h-[40px] px-3 rounded-xl border text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#1b4e5f]/30"
+                style={{
+                  backgroundColor: 'var(--ks-bg)',
+                  borderColor: 'var(--ks-line)',
+                  color: 'var(--ks-ink)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             {(['normal', 'penting'] as const).map((p) => {
               const active = priority === p;
               return (
                 <button
                   key={p}
                   type="button"
-                  onClick={() => setPriority(p)}
+                  onClick={() => {
+                    setPriority(p);
+                    if (p === 'penting' && theme === 'teal') setTheme('crimson');
+                    if (p === 'normal' && theme === 'crimson') setTheme('teal');
+                  }}
                   className="min-h-[38px] px-4 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors"
                   style={{
                     backgroundColor: active
                       ? p === 'penting'
-                        ? '#921921'
+                        ? '#8d1a22'
                         : '#1b4e5f'
                       : 'transparent',
                     borderColor: active
                       ? p === 'penting'
-                        ? '#921921'
+                        ? '#8d1a22'
                         : '#1b4e5f'
                       : 'var(--ks-line)',
                     color: active ? '#ffffff' : 'var(--ks-ink)',
@@ -268,21 +330,50 @@ export function PengumumanView({
             })}
           </div>
 
-          {(title.trim() || body.trim()) && (
-            <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ks-line)' }}>
-              <div className="text-xs font-semibold" style={{ color: 'var(--ks-mut)' }}>
-                Pratinjau Tampilan Staf
-              </div>
-              <AnnouncementHeroCard item={previewItem} isNew showActions={false} />
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold" style={{ color: 'var(--ks-mut)' }}>
+              Tema Kartu Elegan
             </div>
-          )}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {THEME_ORDER.map((id) => {
+                const meta = ANNOUNCEMENT_THEMES[id];
+                const active = theme === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTheme(id)}
+                    className="flex items-center gap-2 min-h-[40px] px-2.5 rounded-xl border text-left text-[11px] font-semibold cursor-pointer transition-all"
+                    style={{
+                      borderColor: active ? meta.solid : 'var(--ks-line)',
+                      backgroundColor: active ? meta.tintBg : 'transparent',
+                      color: active ? 'var(--ks-ink)' : 'var(--ks-mut)',
+                    }}
+                  >
+                    <span
+                      className="h-5 w-5 rounded-full shrink-0 ring-2 ring-white shadow-sm"
+                      style={{ background: meta.gradient }}
+                    />
+                    <span className="truncate">{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--ks-line)' }}>
+            <div className="text-xs font-semibold" style={{ color: 'var(--ks-mut)' }}>
+              Pratinjau Kartu Surat Edaran
+            </div>
+            <AnnouncementHeroCard item={previewItem} isNew showActions={false} />
+          </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
               disabled={busy}
               className="flex-1 min-h-[44px] rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
-              style={{ backgroundColor: priority === 'penting' ? '#921921' : '#1b4e5f' }}
+              style={{ backgroundColor: ANNOUNCEMENT_THEMES[theme].solid }}
             >
               {busy ? 'Menerbitkan…' : 'Terbitkan Pengumuman'}
             </button>

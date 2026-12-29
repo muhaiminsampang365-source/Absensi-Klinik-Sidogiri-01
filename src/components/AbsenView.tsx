@@ -488,7 +488,7 @@ export function AbsenView({
               </div>
               <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
                 {isPetugasStaff(me)
-                  ? 'Wajib 8 jam per shift. Keterlambatan atau kekurangan jam pada shift 8 jam mengurangi bisyarah.'
+                  ? 'Wajib 8 jam (Pagi 07.00–15.00 / Sore 15.00–23.00) dan 10 jam (Malam 23.00–07.00). Keterlambatan atau kekurangan jam pada semua shift mengurangi bisyarah.'
                   : 'Wajib 7 jam (Pagi/Siang) dan 10 jam (Malam). Keterlambatan atau kekurangan jam pada semua shift mengurangi bisyarah.'}
               </p>
             </div>

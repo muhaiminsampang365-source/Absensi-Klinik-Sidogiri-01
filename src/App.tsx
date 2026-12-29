@@ -28,6 +28,15 @@ import { DigitalFalakView } from './components/DigitalFalakView';
 import { PengumumanView } from './components/PengumumanView';
 import { BukberView } from './components/BukberView';
 import { UsulanView } from './components/UsulanView';
+import { GaleriKlinikView } from './components/GaleriKlinikView';
+import {
+  AvatarMap,
+  GalleryPhoto,
+  loadStoredAvatars,
+  loadStoredGallery,
+  saveStoredAvatars,
+  saveStoredGallery,
+} from './utils/mediaStorage';
 import {
   PiketCode,
   PiketOverrideMap,
@@ -123,14 +132,17 @@ import {
   addAttendanceLog,
   clearAllAttendanceLogs,
   deleteAnnouncement,
+  deleteClinicGalleryPhotoFromCloud,
   deleteLocationPoint,
   deleteStaffMember,
+  deleteUserAvatarFromCloud,
   fetchLatestLogForStaff,
   resetPiketOverride,
   saveAnnouncement,
   saveAttendancePolicy,
   saveBukberInfo,
   saveBukberRsvp,
+  saveClinicGalleryPhotoToCloud,
   saveDaySchedule,
   saveLocationPoint,
   saveLocationSettings,
@@ -140,16 +152,19 @@ import {
   saveStaffMember,
   saveStaffPhone,
   saveSuggestion,
+  saveUserAvatarToCloud,
   saveUserPasswordHash,
   seedInitialScheduleToFirestore,
   seedInitialStaffToFirestore,
   subscribeAttendanceLogs,
+  subscribeClinicGallery,
   subscribeCommunityData,
   subscribeLocationSettings,
   subscribeMultiLocations,
   subscribeSchedule,
   subscribeServiceInfo,
   subscribeStaff,
+  subscribeUserAvatars,
   testAndSeedFirestore,
 } from './firebase';
 
@@ -215,6 +230,10 @@ export default function App() {
   );
   const [piketOverrides, setPiketOverrides] = useState<PiketOverrideMap>(() =>
     loadStoredPiketOverrides()
+  );
+  const [avatars, setAvatars] = useState<AvatarMap>(() => loadStoredAvatars());
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>(() =>
+    loadStoredGallery()
   );
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   const [seenAnnIds, setSeenAnnIds] = useState<Set<string>>(() => {
@@ -493,6 +512,28 @@ export default function App() {
       }
     );
     return unsubscribe;
+  }, [dbReady]);
+
+  // Realtime sync: Foto profil staf & Galeri Klinik (silent fallback if rules not yet published)
+  useEffect(() => {
+    if (!dbReady) return;
+    const unsubAvatars = subscribeUserAvatars((remoteAvatars) => {
+      if (Object.keys(remoteAvatars).length === 0) return;
+      setAvatars((prev) => {
+        const merged = { ...prev, ...remoteAvatars };
+        saveStoredAvatars(merged);
+        return merged;
+      });
+    });
+    const unsubGallery = subscribeClinicGallery((remotePhotos) => {
+      if (remotePhotos.length === 0) return;
+      setGalleryPhotos(remotePhotos);
+      saveStoredGallery(remotePhotos);
+    });
+    return () => {
+      unsubAvatars();
+      unsubGallery();
+    };
   }, [dbReady]);
 
   // Realtime sync: Rekap Absensi scoped to active user role
@@ -929,6 +970,57 @@ export default function App() {
       return next;
     });
     setSyncError(null);
+  };
+
+  const handleSaveAvatar = async (
+    dataUrl: string
+  ): Promise<{ syncedCloud: boolean }> => {
+    if (!me) return { syncedCloud: false };
+    setAvatars((prev) => {
+      const next: AvatarMap = { ...prev, [me.uid]: dataUrl };
+      saveStoredAvatars(next);
+      return next;
+    });
+    const syncedCloud = dbReady ? await saveUserAvatarToCloud(me.uid, dataUrl) : false;
+    return { syncedCloud };
+  };
+
+  const handleDeleteAvatar = async (): Promise<void> => {
+    if (!me) return;
+    setAvatars((prev) => {
+      const next: AvatarMap = { ...prev };
+      delete next[me.uid];
+      saveStoredAvatars(next);
+      return next;
+    });
+    if (dbReady) {
+      await deleteUserAvatarFromCloud(me.uid);
+    }
+  };
+
+  const handleSaveGalleryPhoto = async (
+    photo: GalleryPhoto
+  ): Promise<{ syncedCloud: boolean }> => {
+    setGalleryPhotos((prev) => {
+      const next = [photo, ...prev.filter((p) => p.id !== photo.id)].sort(
+        (a, b) => b.createdAt - a.createdAt
+      );
+      saveStoredGallery(next);
+      return next;
+    });
+    const syncedCloud = dbReady ? await saveClinicGalleryPhotoToCloud(photo) : false;
+    return { syncedCloud };
+  };
+
+  const handleDeleteGalleryPhoto = async (id: string): Promise<void> => {
+    setGalleryPhotos((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      saveStoredGallery(next);
+      return next;
+    });
+    if (dbReady) {
+      await deleteClinicGalleryPhotoFromCloud(id);
+    }
   };
 
   const handleSeedSchedule = async (): Promise<void> => {
@@ -1744,6 +1836,7 @@ export default function App() {
               dashboardRoute === 'staff' ||
               dashboardRoute === 'lokasi' ||
               dashboardRoute === 'absen' ||
+              dashboardRoute === 'galeri' ||
               (userIsAdmin && (dashboardRoute === 'jadwal' || dashboardRoute === 'piket'))
                 ? 'max-w-5xl'
                 : 'max-w-lg'
@@ -1844,6 +1937,7 @@ export default function App() {
                   announcements.filter((a) => !seenAnnIds.has(a.id)).length
                 }
                 showMenuLabels={prefs.showMenuLabels}
+                avatars={avatars}
                 isDark={isDark}
                 onToggleTheme={() => setIsDark((prev) => !prev)}
                 onNavigate={handleNavigate}
@@ -1932,6 +2026,9 @@ export default function App() {
               <ProfilView
                 me={me}
                 isDark={isDark}
+                photoUrl={avatars[me.uid]}
+                onSaveAvatar={handleSaveAvatar}
+                onDeleteAvatar={handleDeleteAvatar}
                 onToggleTheme={() => setIsDark((prev) => !prev)}
                 onLogout={handleLogout}
                 onBack={() => handleNavigate('home')}
@@ -1985,6 +2082,16 @@ export default function App() {
               />
             )}
 
+            {dashboardRoute === 'galeri' && (
+              <GaleriKlinikView
+                me={me}
+                photos={galleryPhotos}
+                onSavePhoto={handleSaveGalleryPhoto}
+                onDeletePhoto={handleDeleteGalleryPhoto}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
             {dashboardRoute === 'jadwal' &&
               (userIsAdmin ? (
                 <JadwalPoliView
@@ -2023,6 +2130,7 @@ export default function App() {
                 staff={staff}
                 currentUser={me}
                 staffRemoteEmpty={staffRemoteEmpty}
+                avatars={avatars}
                 onSaveStaff={handleSaveStaff}
                 onDeleteStaff={handleDeleteStaff}
                 onSeedStaff={handleSeedStaff}

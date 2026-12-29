@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Banknote,
   Calendar,
+  Camera,
   CheckCircle2,
   Copy,
   Fingerprint,
@@ -23,6 +24,7 @@ import {
   INITIAL_ATTENDANCE_POLICY,
   StaffMember,
   buildBisyarahSummary,
+  formatHoursMinutes,
   formatRupiah,
   isAdmin,
 } from '../data/clinicData';
@@ -37,6 +39,8 @@ import {
   removeQuickPinForUid,
   saveQuickPinForUser,
 } from '../utils/biometric';
+import { compressImageToDataUrl } from '../utils/mediaStorage';
+import { StaffAvatar } from './StaffAvatar';
 
 interface PersonalSlipBisyarahViewProps {
   me: StaffMember;
@@ -80,6 +84,8 @@ export function PersonalSlipBisyarahView({
         hadirCount: 0,
         pulangCount: 0,
         izinCount: 0,
+        requiredMinutes: 0,
+        actualMinutes: 0,
         lateMinutes: 0,
         deficitMinutes: 0,
         deductibleMinutes: 0,
@@ -190,6 +196,28 @@ export function PersonalSlipBisyarahView({
           <span style={{ color: 'var(--ks-mut)' }}>Jumlah Izin (tanpa jam)</span>
           <strong className="tabular-nums" style={{ color: 'var(--ks-warn)' }}>
             {summary.izinCount} hari
+          </strong>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span style={{ color: 'var(--ks-mut)' }}>Total Jam Wajib Piket</span>
+          <strong className="tabular-nums" style={{ color: 'var(--ks-ink)' }}>
+            {summary.requiredMinutes > 0 ? formatHoursMinutes(summary.requiredMinutes) : '—'}
+          </strong>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span style={{ color: 'var(--ks-mut)' }}>Total Jam Piket Aktual</span>
+          <strong
+            className="tabular-nums"
+            style={{
+              color:
+                summary.actualMinutes === 0
+                  ? 'var(--ks-mut)'
+                  : summary.actualMinutes < summary.requiredMinutes
+                    ? 'var(--ks-warn)'
+                    : 'var(--ks-ok)',
+            }}
+          >
+            {summary.actualMinutes > 0 ? formatHoursMinutes(summary.actualMinutes) : '—'}
           </strong>
         </div>
         <div className="flex justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--ks-line)' }}>
@@ -336,6 +364,9 @@ export function ReadOnlyJadwalView({
 interface ProfilViewProps {
   me: StaffMember;
   isDark: boolean;
+  photoUrl?: string;
+  onSaveAvatar?: (dataUrl: string) => Promise<{ syncedCloud: boolean }>;
+  onDeleteAvatar?: () => Promise<void>;
   onToggleTheme: () => void;
   onLogout: () => void;
   onBack: () => void;
@@ -344,10 +375,15 @@ interface ProfilViewProps {
 export function ProfilView({
   me,
   isDark,
+  photoUrl,
+  onSaveAvatar,
+  onDeleteAvatar,
   onToggleTheme,
   onLogout,
   onBack,
 }: ProfilViewProps) {
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [bioRecord, setBioRecord] = useState<BiometricCredentialRecord | undefined>(() =>
     getBiometricForUid(me.uid)
   );
@@ -434,15 +470,46 @@ export function ProfilView({
     }
   };
 
-  const initials = me.n
-    .replace(/[^a-zA-Z\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join('')
-    .toUpperCase() || 'KS';
+  const handleAvatarSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onSaveAvatar) return;
+    setAvatarBusy(true);
+    setFeedback(null);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxDim: 240,
+        quality: 0.78,
+        squareCrop: true,
+      });
+      const res = await onSaveAvatar(dataUrl);
+      setFeedback({
+        text: res.syncedCloud
+          ? 'Foto profil berhasil diperbarui & tersimpan ke server.'
+          : 'Foto profil berhasil diperbarui di perangkat ini.',
+        isWarning: false,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Gagal memproses foto profil.',
+        isWarning: true,
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!onDeleteAvatar || avatarBusy) return;
+    setAvatarBusy(true);
+    setFeedback(null);
+    try {
+      await onDeleteAvatar();
+      setFeedback({ text: 'Foto profil dikembalikan ke inisial nama.', isWarning: false });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4 pb-6">
@@ -465,28 +532,78 @@ export function ProfilView({
         </h1>
       </div>
 
-      {/* User Card */}
+      {/* User Card with Editable Profile Photo */}
       <div
-        className="rounded-2xl border p-5 shadow-sm flex items-center gap-4"
+        className="rounded-2xl border p-5 shadow-sm space-y-4"
         style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}
       >
-        <div
-          className="h-14 w-14 rounded-full flex items-center justify-center font-bold text-lg shrink-0"
-          style={{ backgroundColor: '#d9ecc0', color: '#1b3d28' }}
-        >
-          {initials}
+        <div className="flex items-center gap-4">
+          <div className="relative shrink-0">
+            <StaffAvatar
+              name={me.n}
+              photoUrl={photoUrl}
+              sizeClass="h-16 w-16"
+              textClass="text-xl"
+            />
+            {onSaveAvatar && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => avatarInputRef.current?.click()}
+                aria-label="Ubah foto profil"
+                className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full border-2 border-white flex items-center justify-center text-white shadow cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: '#1b4e5f' }}
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void handleAvatarSelected(e)}
+              className="hidden"
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="font-bold text-base truncate" style={{ color: 'var(--ks-ink)' }}>
+              {me.n}
+            </div>
+            <div className="text-xs mt-0.5" style={{ color: 'var(--ks-mut)' }}>
+              {me.r} · {isAdmin(me) ? 'Admin / Kabag' : 'Staf'}
+            </div>
+            <div className="text-xs mt-1 font-semibold tabular-nums" style={{ color: '#1b4e5f' }}>
+              ID Personalia: {me.uid}
+            </div>
+          </div>
         </div>
-        <div className="min-w-0">
-          <div className="font-bold text-base truncate" style={{ color: 'var(--ks-ink)' }}>
-            {me.n}
+
+        {onSaveAvatar && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--ks-line)' }}>
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => avatarInputRef.current?.click()}
+              className="flex-1 min-w-[140px] min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+            >
+              <Camera className="h-3.5 w-3.5" />
+              {avatarBusy ? 'Menyimpan…' : photoUrl ? 'Ganti Foto Profil' : 'Unggah Foto Profil'}
+            </button>
+            {photoUrl && onDeleteAvatar && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => void handleRemoveAvatar()}
+                className="min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-err)' }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Hapus Foto
+              </button>
+            )}
           </div>
-          <div className="text-xs mt-0.5" style={{ color: 'var(--ks-mut)' }}>
-            {me.r} · {isAdmin(me) ? 'Admin / Kabag' : 'Staf'}
-          </div>
-          <div className="text-xs mt-1 font-semibold tabular-nums" style={{ color: '#1b4e5f' }}>
-            ID Personalia: {me.uid}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Sidik Jari / Biometrik & PIN Cepat */}

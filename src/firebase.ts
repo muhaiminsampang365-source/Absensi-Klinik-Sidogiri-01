@@ -24,6 +24,7 @@ import {
   ClinicServiceInfo,
   DaySchedule,
   DEFAULT_GPS_EXEMPT_UIDS,
+  FIXED_SHIFTS,
   INITIAL_ATTENDANCE_POLICY,
   INITIAL_JADWAL_POLI,
   INITIAL_LOCATION_POINTS,
@@ -32,7 +33,9 @@ import {
   INITIAL_STAFF,
   LocationPoint,
   LocationSettings,
+  PETUGAS_UIDS,
   PoliItem,
+  SHIFT_UIDS,
   ShiftGroup,
   ShiftKey,
   StaffLocationMap,
@@ -52,12 +55,19 @@ import {
 } from './data/jadwalPiketData';
 import {
   AnnouncementItem,
+  AnnouncementTheme,
   AuthPasswordMap,
   BukberInfo,
   BukberRsvp,
   DEFAULT_BUKBER_INFO,
   SuggestionItem,
 } from './data/communityData';
+import {
+  AvatarMap,
+  GALLERY_CATEGORIES,
+  GalleryCategory,
+  GalleryPhoto,
+} from './utils/mediaStorage';
 
 const firebaseConfig = {
   apiKey: "AIzaSyBjKb0_Jkdp4V3f2JBbBtSnKFtrVWTMkI4",
@@ -78,6 +88,8 @@ export const COLLECTIONS = {
   staff: 'staff',
   schedule: 'jadwal_poli',
   clinicInfo: 'clinic_info',
+  avatars: 'user_avatars',
+  gallery: 'clinic_gallery',
 } as const;
 
 export const SERVICE_INFO_DOC_ID = 'service_info';
@@ -414,6 +426,13 @@ export async function clearAllAttendanceLogs(activeUser: StaffMember): Promise<v
 
 function mapDocToStaff(id: string, data: Record<string, unknown>, idx: number): StaffMember {
   const uid = typeof data.uid === 'string' && data.uid ? data.uid : id;
+  const enforcedFixed = FIXED_SHIFTS[uid] ?? (typeof data.fixedShift === 'string' ? (data.fixedShift as ShiftKey) : undefined);
+  const enforcedPetugas = PETUGAS_UIDS.includes(uid);
+  const enforcedShift = SHIFT_UIDS.includes(uid) || Boolean(enforcedFixed) || Boolean(data.isShift);
+  const rawGroup =
+    data.shiftGroup === 'nurse' || data.shiftGroup === 'petugas'
+      ? (data.shiftGroup as ShiftGroup)
+      : undefined;
   return {
     id: typeof data.order === 'number' ? data.order : idx + 1,
     uid,
@@ -421,12 +440,11 @@ function mapDocToStaff(id: string, data: Record<string, unknown>, idx: number): 
     r: typeof data.r === 'string' ? data.r : '',
     order: typeof data.order === 'number' ? data.order : idx + 1,
     isAdmin: Boolean(data.isAdmin),
-    isShift: Boolean(data.isShift),
-    fixedShift: typeof data.fixedShift === 'string' ? (data.fixedShift as ShiftKey) : undefined,
-    shiftGroup:
-      data.shiftGroup === 'nurse' || data.shiftGroup === 'petugas'
-        ? (data.shiftGroup as ShiftGroup)
-        : undefined,
+    isShift: enforcedShift,
+    fixedShift: enforcedFixed,
+    shiftGroup: enforcedPetugas
+      ? 'petugas'
+      : rawGroup ?? (enforcedShift && !enforcedFixed ? 'nurse' : undefined),
     aliasUid: typeof data.aliasUid === 'string' && data.aliasUid ? data.aliasUid : undefined,
   };
 }
@@ -1131,7 +1149,15 @@ export function subscribeCommunityData(
         if (docId.startsWith(ANNOUNCEMENT_PREFIX)) {
           if (data.layanan !== 'pengumuman') continue;
           const id = docId.slice(ANNOUNCEMENT_PREFIX.length);
-          let meta: { p?: string; ts?: number; a?: string; u?: string } = {};
+          let meta: {
+            p?: string;
+            ts?: number;
+            a?: string;
+            u?: string;
+            th?: string;
+            rn?: string;
+            gr?: string;
+          } = {};
           if (typeof data.catatan === 'string' && data.catatan.trim()) {
             try {
               meta = JSON.parse(data.catatan);
@@ -1139,11 +1165,21 @@ export function subscribeCommunityData(
               meta = {};
             }
           }
+          const validTheme: AnnouncementTheme | undefined =
+            meta.th === 'teal' ||
+            meta.th === 'emerald' ||
+            meta.th === 'crimson' ||
+            meta.th === 'gold'
+              ? meta.th
+              : undefined;
           announcements.push({
             id,
             title: typeof data.judul === 'string' ? data.judul : 'Pengumuman',
             body: typeof data.alamat === 'string' ? data.alamat : '',
             priority: meta.p === 'penting' ? 'penting' : 'normal',
+            theme: validTheme,
+            refNumber: meta.rn ? String(meta.rn) : undefined,
+            greeting: meta.gr ? String(meta.gr) : undefined,
             authorName: meta.a ?? 'Admin',
             authorUid: meta.u ?? '',
             createdAt: typeof meta.ts === 'number' ? meta.ts : 0,
@@ -1312,16 +1348,21 @@ export async function saveAnnouncement(
 ): Promise<void> {
   const safeId = sanitizeDocKey(item.id) || `ann_${Date.now()}`;
   const docId = `${ANNOUNCEMENT_PREFIX}${safeId}`;
+  const metaObj: Record<string, unknown> = {
+    p: item.priority,
+    ts: item.createdAt,
+    a: item.authorName.slice(0, 40),
+    u: item.authorUid.slice(0, 20),
+  };
+  if (item.theme) metaObj.th = item.theme;
+  if (item.refNumber?.trim()) metaObj.rn = item.refNumber.trim().slice(0, 45);
+  if (item.greeting?.trim()) metaObj.gr = item.greeting.trim().slice(0, 60);
+
   const payload = {
     judul: item.title.trim().slice(0, 80) || 'Pengumuman',
     layanan: 'pengumuman',
     alamat: item.body.trim().slice(0, 300),
-    catatan: JSON.stringify({
-      p: item.priority,
-      ts: item.createdAt,
-      a: item.authorName.slice(0, 40),
-      u: item.authorUid.slice(0, 20),
-    }).slice(0, 400),
+    catatan: JSON.stringify(metaObj).slice(0, 400),
     updatedAt: serverTimestamp(),
   };
   try {
@@ -1505,5 +1546,117 @@ export async function resetPiketOverride(
   }
 }
 
+// ============================================================
+// FOTO PROFIL STAF (user_avatars) & GALERI KLINIK (clinic_gallery)
+// Gracefully falls back to localStorage if live rules aren't published yet.
+// ============================================================
 
+export function subscribeUserAvatars(onAvatars: (avatars: AvatarMap) => void): Unsubscribe {
+  const q = query(collection(db, COLLECTIONS.avatars), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const map: AvatarMap = {};
+      for (const d of snap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        if (typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
+          map[d.id] = data.dataUrl;
+        }
+      }
+      onAvatars(map);
+    },
+    () => {
+      // Silently rely on localStorage if rules for user_avatars aren't published yet
+    }
+  );
+}
 
+export async function saveUserAvatarToCloud(uid: string, dataUrl: string): Promise<boolean> {
+  const safeUid = sanitizeDocKey(uid);
+  if (!safeUid || dataUrl.length > 195000) return false;
+  try {
+    await setDoc(doc(db, COLLECTIONS.avatars, safeUid), {
+      uid: safeUid,
+      dataUrl,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteUserAvatarFromCloud(uid: string): Promise<boolean> {
+  const safeUid = sanitizeDocKey(uid);
+  if (!safeUid) return false;
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.avatars, safeUid));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeClinicGallery(onPhotos: (photos: GalleryPhoto[]) => void): Unsubscribe {
+  const q = query(collection(db, COLLECTIONS.gallery), orderBy('createdAt', 'desc'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: GalleryPhoto[] = [];
+      for (const d of snap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        if (typeof data.dataUrl !== 'string' || !data.dataUrl.startsWith('data:image/')) continue;
+        const rawCat = typeof data.category === 'string' ? data.category : 'Kegiatan';
+        const category: GalleryCategory = GALLERY_CATEGORIES.includes(rawCat as GalleryCategory)
+          ? (rawCat as GalleryCategory)
+          : 'Kegiatan';
+        items.push({
+          id: typeof data.id === 'string' ? data.id : d.id,
+          title: typeof data.title === 'string' ? data.title : 'Dokumentasi Klinik',
+          caption: typeof data.caption === 'string' ? data.caption : '',
+          category,
+          dataUrl: data.dataUrl,
+          authorName: typeof data.authorName === 'string' ? data.authorName : 'Admin',
+          authorUid: typeof data.authorUid === 'string' ? data.authorUid : '',
+          createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
+        });
+      }
+      onPhotos(items);
+    },
+    () => {
+      // Silently rely on localStorage if rules for clinic_gallery aren't published yet
+    }
+  );
+}
+
+export async function saveClinicGalleryPhotoToCloud(photo: GalleryPhoto): Promise<boolean> {
+  const safeId = sanitizeDocKey(photo.id) || `gal_${Date.now()}`;
+  if (photo.dataUrl.length > 345000) return false;
+  try {
+    await setDoc(doc(db, COLLECTIONS.gallery, safeId), {
+      id: safeId,
+      title: photo.title.trim().slice(0, 100),
+      caption: photo.caption.trim().slice(0, 260),
+      category: photo.category,
+      dataUrl: photo.dataUrl,
+      authorName: photo.authorName.trim().slice(0, 60),
+      authorUid: photo.authorUid.trim().slice(0, 32),
+      createdAt: photo.createdAt,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteClinicGalleryPhotoFromCloud(id: string): Promise<boolean> {
+  const safeId = sanitizeDocKey(id);
+  if (!safeId) return false;
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.gallery, safeId));
+    return true;
+  } catch {
+    return false;
+  }
+}

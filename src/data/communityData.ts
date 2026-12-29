@@ -1,12 +1,16 @@
 export type AuthPasswordMap = Record<string, string>;
 
 export type AnnouncementPriority = 'normal' | 'penting';
+export type AnnouncementTheme = 'teal' | 'emerald' | 'crimson' | 'gold';
 
 export interface AnnouncementItem {
   id: string;
   title: string;
   body: string;
   priority: AnnouncementPriority;
+  theme?: AnnouncementTheme;
+  refNumber?: string;
+  greeting?: string;
   authorName: string;
   authorUid: string;
   createdAt: number;

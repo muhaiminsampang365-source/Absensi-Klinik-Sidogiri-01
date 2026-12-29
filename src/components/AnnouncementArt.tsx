@@ -3,6 +3,7 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Download,
   Megaphone,
   Trash2,
   Volume2,
@@ -10,12 +11,89 @@ import {
 } from 'lucide-react';
 import {
   AnnouncementItem,
+  AnnouncementTheme,
   formatShortDateTimeId,
 } from '../data/communityData';
 import { playNotificationSound } from '../utils/appPrefs';
 
 const CLINIC_LOGO_SRC =
   '/assets/aistudio/WhatsApp_Image_2026-11-06_at_21.11.32_2486a405.jpeg';
+
+export interface AnnouncementThemeMeta {
+  id: AnnouncementTheme;
+  label: string;
+  gradient: string;
+  solid: string;
+  dark: string;
+  light: string;
+  gold: string;
+  shadow: string;
+  tintBg: string;
+  borderTint: string;
+}
+
+export const ANNOUNCEMENT_THEMES: Record<AnnouncementTheme, AnnouncementThemeMeta> = {
+  teal: {
+    id: 'teal',
+    label: 'Sidogiri Klasik',
+    gradient: 'linear-gradient(135deg, #0f3340 0%, #1b4e5f 55%, #236578 100%)',
+    solid: '#1b4e5f',
+    dark: '#0f3340',
+    light: '#236578',
+    gold: '#e5c168',
+    shadow: '0 16px 36px rgba(15, 51, 64, 0.16)',
+    tintBg: 'rgba(27, 78, 95, 0.06)',
+    borderTint: 'rgba(27, 78, 95, 0.22)',
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'Zamrud Pesantren',
+    gradient: 'linear-gradient(135deg, #0d3b2b 0%, #165942 55%, #1e7457 100%)',
+    solid: '#165942',
+    dark: '#0d3b2b',
+    light: '#1e7457',
+    gold: '#ebd07e',
+    shadow: '0 16px 36px rgba(13, 59, 43, 0.18)',
+    tintBg: 'rgba(22, 89, 66, 0.06)',
+    borderTint: 'rgba(22, 89, 66, 0.24)',
+  },
+  crimson: {
+    id: 'crimson',
+    label: 'Penting / Marun',
+    gradient: 'linear-gradient(135deg, #630f14 0%, #8d1a22 55%, #b3262e 100%)',
+    solid: '#8d1a22',
+    dark: '#630f14',
+    light: '#b3262e',
+    gold: '#f2d282',
+    shadow: '0 16px 36px rgba(141, 26, 34, 0.18)',
+    tintBg: 'rgba(141, 26, 34, 0.05)',
+    borderTint: 'rgba(179, 38, 46, 0.28)',
+  },
+  gold: {
+    id: 'gold',
+    label: 'Emas Kehormatan',
+    gradient: 'linear-gradient(135deg, #4b3610 0%, #735318 55%, #997021 100%)',
+    solid: '#735318',
+    dark: '#4b3610',
+    light: '#997021',
+    gold: '#fae4a5',
+    shadow: '0 16px 36px rgba(115, 83, 24, 0.18)',
+    tintBg: 'rgba(153, 112, 33, 0.06)',
+    borderTint: 'rgba(153, 112, 33, 0.30)',
+  },
+};
+
+export function getAnnouncementThemeMeta(
+  item?: Pick<AnnouncementItem, 'theme' | 'priority'> | null
+): AnnouncementThemeMeta {
+  if (!item) return ANNOUNCEMENT_THEMES.teal;
+  if (item.theme && ANNOUNCEMENT_THEMES[item.theme]) {
+    return ANNOUNCEMENT_THEMES[item.theme];
+  }
+  return item.priority === 'penting'
+    ? ANNOUNCEMENT_THEMES.crimson
+    : ANNOUNCEMENT_THEMES.teal;
+}
 
 /**
  * Subtle geometric 8-point Islamic star pattern used as a refined header ornament.
@@ -45,10 +123,223 @@ export function GeometricStarAccent({ className = '' }: { className?: string }) 
   );
 }
 
-function getHeaderGradient(isImportant: boolean): string {
-  return isImportant
-    ? 'linear-gradient(135deg, #6f1116 0%, #921921 55%, #b3262e 100%)'
-    : 'linear-gradient(135deg, #123a47 0%, #1b4e5f 55%, #236578 100%)';
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const paragraphs = text.split('\n');
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) {
+      lines.push('');
+      continue;
+    }
+    const words = trimmed.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+async function downloadAnnouncementPng(
+  item: AnnouncementItem,
+  themeMeta: AnnouncementThemeMeta
+): Promise<boolean> {
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+
+  // Soft ivory background
+  ctx.fillStyle = '#faf8f2';
+  ctx.fillRect(0, 0, W, H);
+
+  // Outer refined border frame
+  ctx.strokeStyle = themeMeta.borderTint;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(44, 44, W - 88, H - 88);
+  ctx.strokeStyle = 'rgba(197, 160, 74, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(56, 56, W - 112, H - 112);
+
+  // Letterhead header band
+  const headerTop = 56;
+  const headerHeight = 350;
+  const grad = ctx.createLinearGradient(56, headerTop, W - 56, headerTop + headerHeight);
+  grad.addColorStop(0, themeMeta.dark);
+  grad.addColorStop(0.55, themeMeta.solid);
+  grad.addColorStop(1, themeMeta.light);
+  ctx.fillStyle = grad;
+  ctx.fillRect(56, headerTop, W - 112, headerHeight);
+
+  // Subtle decorative star ornament
+  ctx.save();
+  ctx.translate(W - 150, headerTop + 95);
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(-72, -72, 144, 144);
+  ctx.rotate(Math.PI / 4);
+  ctx.strokeRect(-72, -72, 144, 144);
+  ctx.beginPath();
+  ctx.arc(0, 0, 96, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Logo circle
+  const logoImg = await loadImage(CLINIC_LOGO_SRC);
+  const logoCx = 158;
+  const logoCy = headerTop + 94;
+  const logoR = 46;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(logoCx, logoCy, logoR, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.clip();
+  if (logoImg) {
+    const scale = Math.max((logoR * 2) / logoImg.width, (logoR * 2) / logoImg.height);
+    const dw = logoImg.width * scale;
+    const dh = logoImg.height * scale;
+    ctx.drawImage(logoImg, logoCx - dw / 2, logoCy - dh / 2, dw, dh);
+  }
+  ctx.restore();
+
+  // Header brand title
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+  ctx.fillText('KLINIK PRATAMA SIDOGIRI', 224, headerTop + 82);
+
+  ctx.fillStyle = themeMeta.gold;
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+  const kindLabel =
+    item.priority === 'penting' ? 'SURAT EDARAN PENTING' : 'PENGUMUMAN RESMI';
+  ctx.fillText(kindLabel, 224, headerTop + 114);
+
+  // Main announcement title inside header
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 46px Georgia, "Times New Roman", serif';
+  const titleLines = wrapCanvasText(ctx, item.title || 'Pengumuman', W - 220).slice(0, 3);
+  let titleY = headerTop + 206;
+  for (const line of titleLines) {
+    ctx.fillText(line, 110, titleY);
+    titleY += 56;
+  }
+
+  // Date & Ref bar below header (double gold hairline)
+  const goldY = headerTop + headerHeight;
+  ctx.fillStyle = themeMeta.gold;
+  ctx.fillRect(56, goldY, W - 112, 8);
+  ctx.fillStyle = themeMeta.dark;
+  ctx.fillRect(56, goldY + 12, W - 112, 2);
+
+  // Optional ref number + date
+  let cursorY = goldY + 72;
+  ctx.fillStyle = '#5f6b67';
+  ctx.font = '500 22px system-ui, -apple-system, sans-serif';
+  const metaParts = [formatShortDateTimeId(item.createdAt)];
+  if (item.refNumber?.trim()) {
+    metaParts.unshift(`No: ${item.refNumber.trim()}`);
+  }
+  ctx.fillText(metaParts.join('  ·  '), 110, cursorY);
+  cursorY += 56;
+
+  // Greeting
+  const greeting = (item.greeting ?? "Assalamu'alaikum Wr. Wb.").trim();
+  if (greeting) {
+    ctx.fillStyle = themeMeta.solid;
+    ctx.font = 'italic 600 30px Georgia, "Times New Roman", serif';
+    ctx.fillText(greeting, 110, cursorY);
+    cursorY += 62;
+  }
+
+  // Body text
+  ctx.fillStyle = '#1f2926';
+  ctx.font = '400 31px system-ui, -apple-system, sans-serif';
+  const bodyLines = wrapCanvasText(ctx, item.body || '', W - 220);
+  const maxBodyY = H - 255;
+  for (const line of bodyLines) {
+    if (cursorY > maxBodyY) {
+      ctx.fillText('…', 110, cursorY);
+      break;
+    }
+    if (line === '') {
+      cursorY += 22;
+    } else {
+      ctx.fillText(line, 110, cursorY);
+      cursorY += 48;
+    }
+  }
+
+  // Signature block at footer
+  const sigTop = H - 215;
+  ctx.strokeStyle = 'rgba(27, 78, 95, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(110, sigTop);
+  ctx.lineTo(W - 110, sigTop);
+  ctx.stroke();
+
+  ctx.fillStyle = '#64706c';
+  ctx.font = '400 22px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Mengetahui,', 110, sigTop + 52);
+
+  ctx.fillStyle = themeMeta.dark;
+  ctx.font = '700 29px Georgia, "Times New Roman", serif';
+  ctx.fillText(item.authorName, 110, sigTop + 92);
+
+  ctx.fillStyle = '#64706c';
+  ctx.font = '500 21px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Klinik Pratama Sidogiri', 110, sigTop + 126);
+
+  // Corner seal label
+  ctx.textAlign = 'right';
+  ctx.fillStyle = themeMeta.solid;
+  ctx.font = '600 18px system-ui, -apple-system, sans-serif';
+  ctx.fillText('DOKUMEN RESMI', W - 110, sigTop + 90);
+  ctx.fillStyle = '#8b9591';
+  ctx.font = '400 18px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Sistem Presensi Klinik', W - 110, sigTop + 122);
+  ctx.textAlign = 'left';
+
+  const safeSlug = (item.title || 'pengumuman')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 32);
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = `pengumuman-${safeSlug || 'klinik'}.png`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  return true;
 }
 
 interface AnnouncementHeroCardProps {
@@ -61,7 +352,7 @@ interface AnnouncementHeroCardProps {
 }
 
 /**
- * Dignified circular-letter card for the newest announcement (or live preview).
+ * Dignified official circular-letter card (Surat Edaran) for announcements & live preview.
  */
 export function AnnouncementHeroCard({
   item,
@@ -72,17 +363,45 @@ export function AnnouncementHeroCard({
   showActions = true,
 }: AnnouncementHeroCardProps) {
   const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
   const [logoError, setLogoError] = useState(false);
+
   const isImportant = item.priority === 'penting';
+  const themeMeta = getAnnouncementThemeMeta(item);
+  const greetingText =
+    item.greeting !== undefined
+      ? item.greeting.trim()
+      : "Assalamu'alaikum Wr. Wb.";
 
   const handleCopy = async () => {
-    const formatted = `${item.title}\n\n${item.body}\n\n— ${item.authorName} · Klinik Pratama Sidogiri`;
+    const headerLines = ['*KLINIK PRATAMA SIDOGIRI*'];
+    if (item.refNumber?.trim()) headerLines.push(`No: ${item.refNumber.trim()}`);
+    headerLines.push(`*${item.title}*`);
+    const parts = [headerLines.join('\n')];
+    if (greetingText) parts.push(`_${greetingText}_`);
+    parts.push(item.body);
+    parts.push(`— ${item.authorName} · Klinik Pratama Sidogiri`);
     try {
-      await navigator.clipboard.writeText(formatted);
+      await navigator.clipboard.writeText(parts.join('\n\n'));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const handleDownloadCard = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const ok = await downloadAnnouncementPng(item, themeMeta);
+      if (ok) {
+        setDownloaded(true);
+        window.setTimeout(() => setDownloaded(false), 2200);
+      }
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -91,23 +410,19 @@ export function AnnouncementHeroCard({
       className="ks-ann-card-in rounded-3xl overflow-hidden border shadow-md"
       style={{
         backgroundColor: 'var(--ks-card)',
-        borderColor: isImportant
-          ? 'color-mix(in srgb, #b3262e 32%, var(--ks-line))'
-          : 'var(--ks-line)',
-        boxShadow: isImportant
-          ? '0 14px 32px rgba(146, 25, 33, 0.14)'
-          : '0 14px 32px rgba(18, 58, 71, 0.12)',
+        borderColor: themeMeta.borderTint,
+        boxShadow: themeMeta.shadow,
       }}
     >
       {/* Letterhead Band */}
       <div
-        className="relative px-5 pt-5 pb-4 text-white overflow-hidden"
-        style={{ background: getHeaderGradient(isImportant) }}
+        className="relative px-5 pt-5 pb-5 text-white overflow-hidden"
+        style={{ background: themeMeta.gradient }}
       >
-        <GeometricStarAccent className="pointer-events-none absolute -right-5 -top-6 h-32 w-32 text-white" />
+        <GeometricStarAccent className="pointer-events-none absolute -right-5 -top-6 h-36 w-36 text-white" />
         <div className="relative z-10 flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-full bg-white/95 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
+            <div className="h-11 w-11 rounded-full bg-white/95 overflow-hidden flex items-center justify-center shrink-0 shadow-sm ring-2 ring-white/30">
               {!logoError ? (
                 <img
                   src={CLINIC_LOGO_SRC}
@@ -119,22 +434,24 @@ export function AnnouncementHeroCard({
               ) : (
                 <Megaphone
                   className="h-5 w-5"
-                  style={{ color: isImportant ? '#921921' : '#1b4e5f' }}
+                  style={{ color: themeMeta.solid }}
                 />
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-medium tracking-wide text-white/85 truncate">
+              <div className="text-[11px] font-semibold tracking-[0.06em] uppercase text-white/90 truncate">
                 Klinik Pratama Sidogiri
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-white/95 font-semibold">
-                <span>{isImportant ? 'Pengumuman Penting' : 'Pengumuman Terbaru'}</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                <span style={{ color: themeMeta.gold }}>
+                  {isImportant ? 'Surat Edaran Penting' : 'Pengumuman Resmi'}
+                </span>
                 {isNew && (
                   <>
                     <span aria-hidden="true" className="opacity-60">
                       ·
                     </span>
-                    <span className="text-[#fde68a]">Baru</span>
+                    <span className="text-white/95 font-semibold">Baru</span>
                   </>
                 )}
               </div>
@@ -155,23 +472,53 @@ export function AnnouncementHeroCard({
         </div>
 
         <h2
-          className="relative z-10 mt-4 text-xl sm:text-2xl font-bold leading-snug tracking-tight"
+          className="relative z-10 mt-4 font-display text-xl sm:text-2xl font-bold leading-snug tracking-tight"
           style={{ textWrap: 'balance' }}
         >
           {item.title || 'Judul Pengumuman'}
         </h2>
 
-        <div className="relative z-10 mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/85 tabular-nums">
+        <div className="relative z-10 mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/85 tabular-nums">
+          {item.refNumber?.trim() && (
+            <>
+              <span className="font-semibold text-white/95">
+                No: {item.refNumber.trim()}
+              </span>
+              <span aria-hidden="true" className="opacity-60">
+                ·
+              </span>
+            </>
+          )}
           <span>{formatShortDateTimeId(item.createdAt)}</span>
-          <span aria-hidden="true" className="opacity-60">
-            ·
-          </span>
-          <span>Oleh {item.authorName}</span>
         </div>
       </div>
 
-      {/* Letter Body */}
-      <div className="px-5 py-5 space-y-4">
+      {/* Double Gold Hairline Divider */}
+      <div className="flex flex-col" aria-hidden="true">
+        <div className="h-[3px] w-full" style={{ backgroundColor: themeMeta.gold }} />
+        <div className="h-[2px] w-full bg-transparent" />
+        <div
+          className="h-[1px] w-full opacity-35"
+          style={{ backgroundColor: themeMeta.solid }}
+        />
+      </div>
+
+      {/* Official Letter Body */}
+      <div
+        className="px-5 py-5 space-y-4"
+        style={{
+          backgroundImage: `linear-gradient(180deg, ${themeMeta.tintBg} 0%, transparent 110px)`,
+        }}
+      >
+        {greetingText && (
+          <div
+            className="font-display italic text-base font-semibold tracking-wide"
+            style={{ color: themeMeta.solid }}
+          >
+            {greetingText}
+          </div>
+        )}
+
         <p
           className="text-sm sm:text-[15px] leading-relaxed whitespace-pre-line"
           style={{ color: 'var(--ks-ink)' }}
@@ -179,49 +526,91 @@ export function AnnouncementHeroCard({
           {item.body || 'Isi pengumuman untuk seluruh staf akan tampil di sini.'}
         </p>
 
+        {/* Formal Signature Footer */}
+        <div
+          className="pt-4 border-t flex items-end justify-between gap-3"
+          style={{ borderColor: 'var(--ks-line)' }}
+        >
+          <div className="min-w-0">
+            <div className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+              Mengetahui,
+            </div>
+            <div
+              className="mt-0.5 font-display text-sm sm:text-base font-bold truncate"
+              style={{ color: 'var(--ks-ink)' }}
+            >
+              {item.authorName}
+            </div>
+            <div className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+              Klinik Pratama Sidogiri
+            </div>
+          </div>
+
+          <div
+            className="text-right shrink-0 text-[10px] font-semibold tracking-[0.08em] uppercase"
+            style={{ color: themeMeta.solid }}
+          >
+            Dokumen Resmi
+          </div>
+        </div>
+
         {showActions && (
           <div
-            className="pt-3.5 border-t flex flex-wrap items-center justify-between gap-2"
+            className="pt-3.5 border-t flex flex-wrap items-center justify-end gap-2"
             style={{ borderColor: 'var(--ks-line)' }}
           >
-            <div className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
-              Informasi resmi · {item.authorName}
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void playNotificationSound()}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:opacity-80"
-                style={{
-                  borderColor: 'var(--ks-line)',
-                  color: 'var(--ks-ink)',
-                }}
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                Putar Notif
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:opacity-80"
-                style={{
-                  borderColor: 'var(--ks-line)',
-                  color: copied ? 'var(--ks-ok)' : 'var(--ks-ink)',
-                }}
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    Tersalin
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Salin
-                  </>
-                )}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void playNotificationSound()}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:opacity-80"
+              style={{
+                borderColor: 'var(--ks-line)',
+                color: 'var(--ks-ink)',
+              }}
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+              Suara
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopy()}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:opacity-80"
+              style={{
+                borderColor: 'var(--ks-line)',
+                color: copied ? 'var(--ks-ok)' : 'var(--ks-ink)',
+              }}
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Tersalin
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Salin Teks
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={() => void handleDownloadCard()}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0 transition-opacity hover:opacity-90 disabled:opacity-60"
+              style={{ backgroundColor: themeMeta.solid }}
+            >
+              {downloaded ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Tersimpan
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" />
+                  {downloading ? 'Menyiapkan…' : 'Unduh Kartu'}
+                </>
+              )}
+            </button>
           </div>
         )}
       </div>
@@ -244,6 +633,7 @@ export function AnnouncementBanner({
   onDismiss,
 }: AnnouncementBannerProps) {
   const isImportant = item.priority === 'penting';
+  const themeMeta = getAnnouncementThemeMeta(item);
 
   return (
     <div
@@ -251,17 +641,13 @@ export function AnnouncementBanner({
       className="ks-ann-banner-in fixed top-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-3xl overflow-hidden shadow-2xl border"
       style={{
         backgroundColor: 'var(--ks-card)',
-        borderColor: isImportant
-          ? 'color-mix(in srgb, #b3262e 45%, var(--ks-line))'
-          : 'color-mix(in srgb, #1b4e5f 35%, var(--ks-line))',
-        boxShadow: isImportant
-          ? '0 22px 48px rgba(111, 17, 22, 0.34)'
-          : '0 22px 48px rgba(18, 58, 71, 0.28)',
+        borderColor: themeMeta.borderTint,
+        boxShadow: '0 22px 48px rgba(15, 31, 22, 0.30)',
       }}
     >
       <div
         className="relative px-4 py-3 text-white flex items-center justify-between gap-3 overflow-hidden"
-        style={{ background: getHeaderGradient(isImportant) }}
+        style={{ background: themeMeta.gradient }}
       >
         <GeometricStarAccent className="pointer-events-none absolute -right-4 -top-6 h-24 w-24 text-white" />
         <div className="relative z-10 flex items-center gap-2.5 min-w-0">
@@ -286,6 +672,7 @@ export function AnnouncementBanner({
           <X className="h-4 w-4" />
         </button>
       </div>
+      <div className="h-[2px] w-full" style={{ backgroundColor: themeMeta.gold }} />
 
       <div className="px-4 py-3.5 space-y-3">
         <div>
@@ -308,7 +695,7 @@ export function AnnouncementBanner({
             type="button"
             onClick={onOpen}
             className="flex-1 min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-transform active:scale-[0.98]"
-            style={{ backgroundColor: isImportant ? '#921921' : '#1b4e5f' }}
+            style={{ backgroundColor: themeMeta.solid }}
           >
             <span>Baca Pengumuman</span>
             <ChevronRight className="h-3.5 w-3.5" />
