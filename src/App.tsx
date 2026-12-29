@@ -4,7 +4,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Megaphone, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
+import { AnnouncementBanner } from './components/AnnouncementArt';
 import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
 import { AppUpdateManager } from './components/AppUpdateManager';
 import { AbsenView } from './components/AbsenView';
@@ -2062,50 +2063,11 @@ export default function App() {
 
           {/* Floating ringing announcement banner */}
           {annToast && (
-            <div
-              role="alert"
-              className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-2xl border p-3.5 shadow-2xl flex items-start gap-3"
-              style={{
-                backgroundColor: 'var(--ks-card)',
-                borderColor: annToast.priority === 'penting' ? '#dc2626' : '#1b4e5f',
-                borderLeftWidth: '5px',
-              }}
-            >
-              <div
-                className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor: annToast.priority === 'penting' ? '#fee2e2' : '#fef3c7',
-                  color: annToast.priority === 'penting' ? '#dc2626' : '#b45309',
-                }}
-              >
-                <Megaphone className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold truncate" style={{ color: 'var(--ks-ink)' }}>
-                  Pengumuman Baru: {annToast.title}
-                </div>
-                <p className="mt-0.5 text-[11px] line-clamp-2" style={{ color: 'var(--ks-mut)' }}>
-                  {annToast.body}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('pengumuman')}
-                  className="mt-1.5 text-[11px] font-bold underline cursor-pointer"
-                  style={{ color: '#1b4e5f' }}
-                >
-                  Lihat Pengumuman
-                </button>
-              </div>
-              <button
-                type="button"
-                aria-label="Tutup notifikasi"
-                onClick={() => setAnnToast(null)}
-                className="h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
-                style={{ color: 'var(--ks-mut)' }}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            <AnnouncementBanner
+              item={annToast}
+              onOpen={() => handleNavigate('pengumuman')}
+              onDismiss={() => setAnnToast(null)}
+            />
           )}
         </div>
       )}

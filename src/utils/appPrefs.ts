@@ -113,7 +113,11 @@ export function applyAppPreferences(prefs: AppPreferences): void {
   document.documentElement.style.setProperty('--ks-font', fontMeta.family);
 }
 
+export const ANNOUNCEMENT_SOUND_SRC =
+  '/assets/aistudio/WhatsApp_Audio_2026-12-29_at_16.10.40_996603dd.mpeg';
+
 let sharedAudioCtx: AudioContext | null = null;
+let sharedNotifAudio: HTMLAudioElement | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -127,11 +131,8 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-export function playNotificationSound(): boolean {
+function playFallbackChime(): boolean {
   try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([160, 80, 160]);
-    }
     const ctx = getAudioContext();
     if (!ctx) return false;
     if (ctx.state === 'suspended') {
@@ -161,6 +162,33 @@ export function playNotificationSound(): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+export function playNotificationSound(): boolean {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([160, 80, 160]);
+    }
+    if (typeof Audio === 'undefined') {
+      return playFallbackChime();
+    }
+    if (!sharedNotifAudio) {
+      sharedNotifAudio = new Audio(ANNOUNCEMENT_SOUND_SRC);
+      sharedNotifAudio.preload = 'auto';
+      sharedNotifAudio.volume = 1;
+    }
+    sharedNotifAudio.pause();
+    sharedNotifAudio.currentTime = 0;
+    const playPromise = sharedNotifAudio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      void playPromise.catch(() => {
+        playFallbackChime();
+      });
+    }
+    return true;
+  } catch {
+    return playFallbackChime();
   }
 }
 

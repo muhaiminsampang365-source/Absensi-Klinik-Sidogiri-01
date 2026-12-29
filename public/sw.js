@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'ks-absensi-v';
-const CACHE_NAME = `${CACHE_PREFIX}2`;
+const CACHE_NAME = `${CACHE_PREFIX}3`;
 const OFFLINE_SHELL_URLS = [
   '/',
   '/index.html',
@@ -8,6 +8,7 @@ const OFFLINE_SHELL_URLS = [
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
   '/assets/aistudio/WhatsApp_Image_2026-11-06_at_21.11.32_2486a405.jpeg',
+  '/assets/aistudio/WhatsApp_Audio_2026-12-29_at_16.10.40_996603dd.mpeg',
 ];
 
 self.addEventListener('install', (event) => {

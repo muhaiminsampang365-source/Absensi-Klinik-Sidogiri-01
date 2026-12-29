@@ -68,3 +68,54 @@
   margin-top: 8px;
   background: linear-gradient(90deg, #8bdcb0, transparent);
 }
+
+@keyframes ks-slide-down-fade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes ks-card-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ks-bell-sway {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-10deg); }
+  45% { transform: rotate(9deg); }
+  70% { transform: rotate(-5deg); }
+  88% { transform: rotate(3deg); }
+}
+
+.ks-ann-banner-in {
+  animation: ks-slide-down-fade 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ks-ann-card-in {
+  animation: ks-card-rise 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ks-ann-bell {
+  animation: ks-bell-sway 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: 50% 10%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ks-ann-banner-in,
+  .ks-ann-card-in,
+  .ks-ann-bell {
+    animation: none;
+  }
+}

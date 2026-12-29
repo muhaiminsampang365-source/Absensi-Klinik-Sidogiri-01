@@ -20,6 +20,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react';
 import { AnnouncementItem, formatShortDateTimeId } from '../data/communityData';
+import { GeometricStarAccent } from './AnnouncementArt';
 import {
   AttendanceLog,
   ClinicServiceInfo,
@@ -490,28 +491,84 @@ export function MobileDashboardHome({
         <button
           type="button"
           onClick={() => onNavigate(latestAnnouncement ? 'pengumuman' : 'jadwal')}
-          className="w-full text-left rounded-2xl border p-4 shadow-sm transition-transform active:scale-[0.99] cursor-pointer"
+          className="w-full text-left rounded-3xl border overflow-hidden shadow-sm transition-transform active:scale-[0.99] cursor-pointer"
           style={{
             backgroundColor: 'var(--ks-card)',
             borderColor: 'var(--ks-line)',
-            borderLeftWidth: '5px',
-            borderLeftColor: latestAnnouncement?.priority === 'penting' ? '#dc2626' : '#3b82f6',
-            boxShadow: '0 4px 14px rgba(15, 31, 22, 0.05)',
+            boxShadow: '0 8px 24px rgba(15, 31, 22, 0.06)',
           }}
         >
-          <div className="text-sm sm:text-base font-bold" style={{ color: 'var(--ks-ink)' }}>
-            {latestAnnouncement ? latestAnnouncement.title : serviceInfo.judul}
-          </div>
-          <p className="mt-1 text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
-            {latestAnnouncement
-              ? latestAnnouncement.body
-              : `${serviceInfo.layanan}${serviceInfo.catatan ? ` · ${serviceInfo.catatan}` : ''}`}
-          </p>
-          <div className="mt-2.5 text-[11px] tabular-nums" style={{ color: 'var(--ks-mut)' }}>
-            {latestAnnouncement
-              ? `${latestAnnouncement.authorName} · ${formatShortDateTimeId(latestAnnouncement.createdAt)}`
-              : formatDateId(now)}
-          </div>
+          {latestAnnouncement ? (
+            <>
+              <div
+                className="relative px-4 py-3 text-white overflow-hidden flex items-center justify-between gap-2"
+                style={{
+                  background:
+                    latestAnnouncement.priority === 'penting'
+                      ? 'linear-gradient(135deg, #6f1116 0%, #921921 60%, #b3262e 100%)'
+                      : 'linear-gradient(135deg, #123a47 0%, #1b4e5f 60%, #236578 100%)',
+                }}
+              >
+                <GeometricStarAccent className="pointer-events-none absolute -right-4 -top-6 h-24 w-24 text-white" />
+                <div className="relative z-10 min-w-0 flex items-center gap-2 text-[11px] font-semibold text-white/95">
+                  <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {latestAnnouncement.priority === 'penting'
+                      ? 'Pengumuman Penting'
+                      : 'Pengumuman Terbaru'}
+                  </span>
+                  {unreadAnnouncementsCount > 0 && (
+                    <>
+                      <span aria-hidden="true" className="opacity-60">
+                        ·
+                      </span>
+                      <span className="text-[#fde68a] shrink-0">Baru</span>
+                    </>
+                  )}
+                </div>
+                <ChevronRight className="relative z-10 h-4 w-4 text-white/85 shrink-0" />
+              </div>
+
+              <div className="p-4">
+                <div
+                  className="text-sm sm:text-base font-bold leading-snug"
+                  style={{ color: 'var(--ks-ink)', textWrap: 'balance' }}
+                >
+                  {latestAnnouncement.title}
+                </div>
+                <p
+                  className="mt-1.5 text-xs sm:text-sm leading-relaxed line-clamp-2"
+                  style={{ color: 'var(--ks-mut)' }}
+                >
+                  {latestAnnouncement.body}
+                </p>
+                <div
+                  className="mt-3 pt-2.5 border-t flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums"
+                  style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-mut)' }}
+                >
+                  <span>{latestAnnouncement.authorName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatShortDateTimeId(latestAnnouncement.createdAt)}</span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm sm:text-base font-bold" style={{ color: 'var(--ks-ink)' }}>
+                  {serviceInfo.judul}
+                </div>
+                <p className="mt-1 text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
+                  {serviceInfo.layanan}
+                  {serviceInfo.catatan ? ` · ${serviceInfo.catatan}` : ''}
+                </p>
+                <div className="mt-2.5 text-[11px] tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+                  {formatDateId(now)}
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--ks-mut)' }} />
+            </div>
+          )}
         </button>
       </div>
     </div>

@@ -68,6 +68,16 @@ function nextShiftCode(current?: PiketCode): PiketCode | undefined {
 }
 
 const DAYS_IN_JAN_2027 = Array.from({ length: 31 }, (_, i) => i + 1);
+const PIKET_DAY_FULL = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as const;
+const PIKET_DAY_SHORT = ['Aha', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'] as const;
+
+function getPiketDayFull(day: number): string {
+  return PIKET_DAY_FULL[new Date(PIKET_YEAR, PIKET_MONTH, day).getDay()];
+}
+
+function getPiketDayShort(day: number): string {
+  return PIKET_DAY_SHORT[new Date(PIKET_YEAR, PIKET_MONTH, day).getDay()];
+}
 
 export function JadwalPiketView({
   me,
@@ -221,7 +231,7 @@ export function JadwalPiketView({
     try {
       await onSavePiketOverride(uid, name, updatedDays);
       setFeedback({
-        text: `Jadwal ${name} tanggal ${day} diubah menjadi ${next ? PIKET_SHIFT_INFO[next].label : 'Libur'}.`,
+        text: `Jadwal ${name} (${getPiketDayFull(day)}, ${day} Jan 2027) diubah menjadi ${next ? PIKET_SHIFT_INFO[next].label : 'Libur'}.`,
         isError: false,
       });
     } catch (err) {
@@ -261,7 +271,7 @@ export function JadwalPiketView({
         onSavePiketOverride(rowB.uid, rowB.name, nextDaysB),
       ]);
       setFeedback({
-        text: `Rolingan berhasil tanggal ${rotateDay}: ${rowA.name} (${codeB ?? 'Libur'}) ⇄ ${rowB.name} (${codeA ?? 'Libur'}).`,
+        text: `Rolingan berhasil ${getPiketDayFull(rotateDay)}, ${rotateDay} Jan 2027: ${rowA.name} (${codeB ?? 'Libur'}) ⇄ ${rowB.name} (${codeA ?? 'Libur'}).`,
         isError: false,
       });
     } catch (err) {
@@ -381,10 +391,16 @@ export function JadwalPiketView({
                     }}
                   >
                     <div
-                      className="text-[11px] font-bold tabular-nums"
+                      className="text-[11px] font-bold tabular-nums leading-tight"
                       style={{ color: isRed ? '#b91c1c' : 'var(--ks-mut)' }}
                     >
                       {day}
+                    </div>
+                    <div
+                      className="text-[9px] font-medium leading-tight"
+                      style={{ color: isRed ? '#b91c1c' : 'var(--ks-mut)' }}
+                    >
+                      {getPiketDayShort(day)}
                     </div>
                     <div
                       className="mt-0.5 text-sm font-bold"
@@ -517,9 +533,9 @@ export function JadwalPiketView({
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <div className="text-center min-w-[150px]">
+              <div className="text-center min-w-[180px]">
                 <div className="font-bold text-sm tabular-nums" style={{ color: 'var(--ks-ink)' }}>
-                  {selectedDay} {FULL_MONTH_NAMES_ID[PIKET_MONTH]} {PIKET_YEAR}
+                  {getPiketDayFull(selectedDay)}, {selectedDay} {FULL_MONTH_NAMES_ID[PIKET_MONTH]} {PIKET_YEAR}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
                   {PIKET_SPECIAL_RED_DAYS.has(selectedDay) ? 'Tanggal merah' : 'Jadwal normal'}
@@ -581,7 +597,7 @@ export function JadwalPiketView({
                 color: 'var(--ks-mut)',
               }}
             >
-              Tidak ada staf terjadwal pada tanggal {selectedDay} {FULL_MONTH_NAMES_ID[PIKET_MONTH]} {PIKET_YEAR}.
+              Tidak ada staf terjadwal pada {getPiketDayFull(selectedDay)}, {selectedDay} {FULL_MONTH_NAMES_ID[PIKET_MONTH]} {PIKET_YEAR}.
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -749,13 +765,14 @@ export function JadwalPiketView({
                     return (
                       <th
                         key={d}
-                        className="px-1.5 py-2 text-center font-bold tabular-nums min-w-[26px]"
+                        className="px-1 py-1.5 text-center font-bold tabular-nums min-w-[30px] leading-tight"
                         style={{
                           backgroundColor: isRed ? '#dc2626' : isGreen ? '#65a30d' : '#1b4e5f',
                           color: '#ffffff',
                         }}
                       >
-                        {d}
+                        <div>{d}</div>
+                        <div className="text-[9px] font-medium opacity-90">{getPiketDayShort(d)}</div>
                       </th>
                     );
                   })}
@@ -814,7 +831,7 @@ export function JadwalPiketView({
                             type="button"
                             disabled={rotateBusy}
                             onClick={() => void handleCycleCell(row.uid, row.name, d)}
-                            title={`Ubah shift ${row.name} tgl ${d}`}
+                            title={`Ubah shift ${row.name} (${getPiketDayFull(d)}, ${d} Jan 2027)`}
                             className="w-full h-full min-h-[34px] px-1 font-bold cursor-pointer hover:opacity-75 disabled:opacity-50"
                             style={{ color: meta ? meta.color : 'transparent' }}
                           >
@@ -888,7 +905,7 @@ export function JadwalPiketView({
                   >
                     {DAYS_IN_JAN_2027.map((d) => (
                       <option key={d} value={d}>
-                        {d} Januari 2027
+                        {getPiketDayFull(d)}, {d} Januari 2027
                       </option>
                     ))}
                   </select>
@@ -997,8 +1014,11 @@ export function JadwalPiketView({
                           backgroundColor: meta ? meta.bg : 'var(--ks-bg)',
                         }}
                       >
-                        <div className="text-[11px] font-bold tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+                        <div className="text-[11px] font-bold tabular-nums leading-tight" style={{ color: 'var(--ks-mut)' }}>
                           {d}
+                        </div>
+                        <div className="text-[9px] font-medium leading-tight" style={{ color: 'var(--ks-mut)' }}>
+                          {getPiketDayShort(d)}
                         </div>
                         <div className="mt-0.5 text-sm font-bold" style={{ color: meta ? meta.color : 'var(--ks-mut)' }}>
                           {code ?? '—'}
