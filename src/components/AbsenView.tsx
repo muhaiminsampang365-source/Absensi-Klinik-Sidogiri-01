@@ -21,6 +21,7 @@ import {
   formatClock,
   formatDuration,
   formatFullDateId,
+  formatStatusDisplay,
   getFixedShift,
   getShiftOptionsForUser,
   isActiveOpenCheckIn,
@@ -668,7 +669,7 @@ export function AbsenView({
                             : 'var(--ks-ok)',
                       }}
                     >
-                      {log.st}
+                      {formatStatusDisplay(log.st)}
                     </span>
                   </li>
                 );

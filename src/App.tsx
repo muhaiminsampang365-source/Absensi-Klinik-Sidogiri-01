@@ -1126,7 +1126,7 @@ export default function App() {
         autoClosedNote = ` Catatan: absen pulang otomatis tercatat untuk ${lastMine.w}${
           penaltyEligible && attendancePolicy.noCheckoutPenaltyMinutes > 0
             ? ` (potong ${penaltyLabel}).`
-            : ' (tidak mengurangi bisyarah).'
+            : '.'
         }`;
       } catch {
         // Non-blocking fallback: virtual auto-checkout will still apply in reports
@@ -1199,12 +1199,12 @@ export default function App() {
         const prefix = customSlot ? `${customSlot.label} · ` : '';
         if (lateMinutes > 0) {
           const lateLabel = formatLateMinutes(lateMinutes);
-          status = `${prefix}Telat ${lateLabel} (tidak mengurangi)`;
+          status = `${prefix}Telat ${lateLabel}`;
           warn = true;
-          feedbackSuffix = ` ${customSlot ? `${customSlot.label} (${customSlot.range}) · ` : ''}Telat ${lateLabel} (tidak mengurangi bisyarah).`;
+          feedbackSuffix = ` ${customSlot ? `${customSlot.label} (${customSlot.range}) · ` : ''}Telat ${lateLabel}.`;
         } else if (customSlot) {
-          status = `${customSlot.label} · Tepat waktu (tidak mengurangi)`;
-          feedbackSuffix = ` ${customSlot.label} (${customSlot.range}) · tidak mengurangi bisyarah.`;
+          status = `${customSlot.label} · Tepat waktu`;
+          feedbackSuffix = ` ${customSlot.label} (${customSlot.range}).`;
         }
       } else if (hasOpenCheckIn && lastMine?.ts) {
         const durationMinutes = Math.max(
@@ -1271,7 +1271,7 @@ export default function App() {
         lateMinutes > 0
           ? eligible
             ? `Shift ${activeShift} · Telat ${lateLabel} (potong bisyarah)`
-            : `Shift ${activeShift} · Telat ${lateLabel} (tidak mengurangi)`
+            : `Shift ${activeShift} · Telat ${lateLabel}`
           : `Shift ${activeShift} · Tepat waktu`;
 
       try {
@@ -1296,7 +1296,7 @@ export default function App() {
             (lateMinutes > 0
               ? eligible
                 ? ` Telat ${lateLabel} (masuk hitungan potong bisyarah).`
-                : ` Telat ${lateLabel} (tidak mengurangi bisyarah).`
+                : ` Telat ${lateLabel}.`
               : ' Tepat waktu.') +
             autoClosedNote,
           isWarning: lateMinutes > 0,
@@ -1325,7 +1325,7 @@ export default function App() {
       deficitMinutes > 0
         ? eligible
           ? `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (potong bisyarah)`
-          : `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (tidak mengurangi)`
+          : `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)}`
         : `Durasi ${formatDuration(durationMinutes)} · Terpenuhi`;
 
     try {
@@ -1350,7 +1350,7 @@ export default function App() {
           (deficitMinutes > 0
             ? eligible
               ? ` Kurang ${formatDuration(deficitMinutes)} (masuk hitungan potong bisyarah).`
-              : ` Kurang ${formatDuration(deficitMinutes)} (tidak mengurangi bisyarah).`
+              : ` Kurang ${formatDuration(deficitMinutes)}.`
             : ' Jam kerja terpenuhi.'),
         isWarning: deficitMinutes > 0,
       };
@@ -1460,7 +1460,7 @@ export default function App() {
         kioskAutoNote = ` (Otomatis pulang ${latestLog.w}${
           penaltyEligible && attendancePolicy.noCheckoutPenaltyMinutes > 0
             ? ` · potong ${penaltyLabel}`
-            : ' · tidak mengurangi bisyarah'
+            : ''
         })`;
       } catch {
         // non-blocking fallback
@@ -1573,12 +1573,12 @@ export default function App() {
         const prefix = customSlot ? `${customSlot.label} · ` : '';
         if (lateMinutes > 0) {
           const lateLabel = formatLateMinutes(lateMinutes);
-          statusText = `${prefix}Telat ${lateLabel} (tidak mengurangi)`;
+          statusText = `${prefix}Telat ${lateLabel}`;
           isWarning = true;
-          message = `${fullDateLabel} · ${customSlot ? `${customSlot.label} (${customSlot.range}) · ` : ''}Telat ${lateLabel} (tidak mengurangi bisyarah)`;
+          message = `${fullDateLabel} · ${customSlot ? `${customSlot.label} (${customSlot.range}) · ` : ''}Telat ${lateLabel}`;
         } else if (customSlot) {
-          statusText = `${customSlot.label} · Tepat waktu (tidak mengurangi)`;
-          message = `${fullDateLabel} · ${customSlot.label} (${customSlot.range}) · tidak mengurangi bisyarah`;
+          statusText = `${customSlot.label} · Tepat waktu`;
+          message = `${fullDateLabel} · ${customSlot.label} (${customSlot.range})`;
         }
       } else {
         checkOutTs = current.getTime();
@@ -1682,7 +1682,7 @@ export default function App() {
         lateMinutes > 0
           ? eligible
             ? `Shift ${activeShift} · Telat ${lateLabel} (potong bisyarah)`
-            : `Shift ${activeShift} · Telat ${lateLabel} (tidak mengurangi)`
+            : `Shift ${activeShift} · Telat ${lateLabel}`
           : `Shift ${activeShift} · Tepat waktu`;
 
       const message =
@@ -1760,7 +1760,7 @@ export default function App() {
       deficitMinutes > 0
         ? eligible
           ? `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (potong bisyarah)`
-          : `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)} (tidak mengurangi)`
+          : `Durasi ${formatDuration(durationMinutes)} · Kurang ${formatDuration(deficitMinutes)}`
         : `Durasi ${formatDuration(durationMinutes)} · Terpenuhi`;
 
     const message =

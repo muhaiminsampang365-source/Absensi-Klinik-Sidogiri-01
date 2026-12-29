@@ -14,6 +14,7 @@ import {
   formatLateMinutes,
   formatMonthKeyId,
   formatRupiah,
+  formatStatusDisplay,
   getBisyarahRate,
   getLogMonthKey,
   isIzinLog,
@@ -692,20 +693,16 @@ export function RekapView({
                                   : 'var(--ks-ok)',
                           }}
                         >
-                          {log.st}
+                          {formatStatusDisplay(log.st)}
                         </div>
-                        {metrics.totalMinutes > 0 && (
+                        {metrics.totalMinutes > 0 && metrics.potongBisyarah && (
                           <div
                             className="text-[11px] mt-0.5 font-medium tabular-nums"
-                            style={{
-                              color: metrics.potongBisyarah ? 'var(--ks-warn)' : 'var(--ks-ok)',
-                            }}
+                            style={{ color: 'var(--ks-warn)' }}
                           >
-                            {metrics.potongBisyarah
-                              ? nominalPotong > 0
-                                ? `Potong ${formatRupiah(nominalPotong)}`
-                                : 'Potong bisyarah (shift 7/8/10 jam)'
-                              : 'Tidak mengurangi bisyarah'}
+                            {nominalPotong > 0
+                              ? `Potong ${formatRupiah(nominalPotong)}`
+                              : 'Potong bisyarah (shift 7/8/10 jam)'}
                           </div>
                         )}
                       </td>

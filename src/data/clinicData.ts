@@ -340,19 +340,19 @@ export function getCustomPiketSummaryText(uid: string | undefined): string | nul
   if (!uid) return null;
   switch (uid) {
     case '14371261':
-      return 'Pagi 10.00–12.00 · Malam 20.30–22.00 WIB · Tidak mengurangi bisyarah';
+      return 'Pagi 10.00–12.00 · Malam 20.30–22.00 WIB';
     case '14380205':
-      return 'Malam 20.00–22.00 WIB · Tidak mengurangi bisyarah';
+      return 'Malam 20.00–22.00 WIB';
     case '14410477':
     case '14410478':
-      return 'Piket Banat 19.00–21.00 WIB · Radius 300 m · Tidak mengurangi bisyarah';
+      return 'Piket Banat 19.00–21.00 WIB · Radius 300 m';
     case '14391614':
     case '14430300':
-      return 'Piket Daerah 20.30–22.00 WIB · Tidak mengurangi bisyarah';
+      return 'Piket Daerah 20.30–22.00 WIB';
     case '14422544':
-      return 'Khusus Senin 14.00–16.00 WIB · Tidak mengurangi bisyarah';
+      return 'Khusus Senin 14.00–16.00 WIB';
     case '14400045':
-      return 'Khusus Jumat 14.00–16.00 WIB · Tidak mengurangi bisyarah';
+      return 'Khusus Jumat 14.00–16.00 WIB';
     default:
       return null;
   }
@@ -983,7 +983,7 @@ export function buildAutoCheckoutLog(
     ? appliedPenaltyMin > 0
       ? `Otomatis pulang · Tidak absen pulang · Durasi ${durationText} · Kurang ${penaltyText} (potong bisyarah)`
       : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText}`
-    : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText} (tidak mengurangi bisyarah)`;
+    : `Otomatis pulang · Tidak absen pulang · Durasi ${durationText}`;
 
   return {
     ...(options?.virtualId ? { id: options.virtualId } : {}),
@@ -1113,6 +1113,21 @@ export function parseAttendanceMetrics(log: AttendanceLog): ParsedAttendanceMetr
     potongBisyarah,
     deductibleMinutes: potongBisyarah ? totalMinutes : 0,
   };
+}
+
+/**
+ * Strips legacy "tidak mengurangi" / "tidak mengurangi bisyarah" markers from displayed
+ * status text (including older logs loaded from Firestore) while preserving all
+ * "potong bisyarah" labels verbatim.
+ */
+export function formatStatusDisplay(status: string | undefined | null): string {
+  return (status || '')
+    .replace(/\s*\(\s*tidak mengurangi(?:\s+bisyarah)?\s*\)/gi, '')
+    .replace(/\s*·\s*tidak mengurangi(?:\s+bisyarah)?/gi, '')
+    .replace(/\s*-\s*tidak mengurangi(?:\s+bisyarah)?/gi, '')
+    .replace(/\s+tidak mengurangi(?:\s+bisyarah)?/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export function isAdmin(user: StaffMember | null): boolean {
@@ -1829,7 +1844,7 @@ export function exportLogsToExcel(
     ['Total Bisyarah Bersih (Rp)', totalBersih],
     [
       'Rumus Potongan',
-      `Proporsional per menit keterlambatan/kurang jam terhadap durasi shift (7/8/10 jam). Tidak absen pulang otomatis ditutup & dipotong ${policy.autoCheckoutEnabled ? formatLateMinutes(policy.noCheckoutPenaltyMinutes) : '0 menit'}. Staf non-shift dan Izin tidak mengurangi bisyarah.`,
+      `Proporsional per menit keterlambatan/kurang jam terhadap durasi shift (7/8/10 jam). Tidak absen pulang otomatis ditutup & dipotong ${policy.autoCheckoutEnabled ? formatLateMinutes(policy.noCheckoutPenaltyMinutes) : '0 menit'} bagi shift yang dikenai potong bisyarah.`,
     ],
   ]);
   summarySheet['!cols'] = [{ wch: 40 }, { wch: 68 }];

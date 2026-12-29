@@ -650,11 +650,6 @@ export function JadwalPiketView({
                           >
                             {entry.shift.label} ({entry.shift.range})
                           </span>
-                          {getCustomPiketSummaryText(entry.uid) && (
-                            <span className="text-[10px] font-medium" style={{ color: 'var(--ks-ok)' }}>
-                              · Tanpa potong bisyarah
-                            </span>
-                          )}
                         </div>
                       </div>
 

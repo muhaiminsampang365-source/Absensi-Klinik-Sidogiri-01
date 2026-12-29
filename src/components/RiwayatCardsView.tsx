@@ -5,6 +5,7 @@ import {
   AttendancePolicy,
   FULL_MONTH_NAMES_ID,
   INITIAL_ATTENDANCE_POLICY,
+  formatStatusDisplay,
   isIzinLog,
   pad2,
   parseAttendanceMetrics,
@@ -86,7 +87,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
         masukTime: '—',
         pulangTime: '—',
         durationMinutes: 0,
-        note: log.st || 'Izin (tanpa jam)',
+        note: formatStatusDisplay(log.st) || 'Izin (tanpa jam)',
       });
       continue;
     }
@@ -103,7 +104,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
         pulangTime: '--:--',
         durationMinutes: 0,
         shift: log.sh,
-        note: log.st,
+        note: formatStatusDisplay(log.st),
       };
       items.push(card);
       openByDay.set(dayKey, card);
@@ -116,7 +117,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
         if (isAuto) {
           openCard.autoPulang = true;
           openCard.status = 'Otomatis Pulang';
-          openCard.note = log.st;
+          openCard.note = formatStatusDisplay(log.st);
         }
         openByDay.delete(dayKey);
       } else {
@@ -132,7 +133,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
           if (isAuto) {
             latestOpen[1].autoPulang = true;
             latestOpen[1].status = 'Otomatis Pulang';
-            latestOpen[1].note = log.st;
+            latestOpen[1].note = formatStatusDisplay(log.st);
           }
           openByDay.delete(latestOpen[0]);
         } else {
@@ -145,7 +146,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
             pulangTime: formatDotTime(ts),
             durationMinutes: 0,
             shift: log.sh,
-            note: log.st,
+            note: formatStatusDisplay(log.st),
           });
         }
       }
