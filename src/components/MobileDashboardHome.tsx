@@ -29,11 +29,16 @@ import {
   ClinicServiceInfo,
   StaffMember,
   formatDateId,
+  formatHijriDateId,
   isActiveOpenCheckIn,
   isAdmin,
   isIzinLog,
   isSameLocalDate,
 } from '../data/clinicData';
+import {
+  PiketOverrideMap,
+  evaluatePiketAttendanceForDate,
+} from '../data/jadwalPiketData';
 
 export type DashboardRoute =
   | 'home'
@@ -58,9 +63,13 @@ interface MobileDashboardHomeProps {
   me: StaffMember;
   now: Date;
   myLogs: AttendanceLog[];
+  allLogs?: AttendanceLog[];
+  piketOverrides?: PiketOverrideMap;
   serviceInfo: ClinicServiceInfo;
   latestAnnouncement?: AnnouncementItem | null;
   unreadAnnouncementsCount?: number;
+  unreadSuggestionsCount?: number;
+  hijriOffset?: number;
   showMenuLabels?: boolean;
   avatars?: AvatarMap;
   isDark: boolean;
@@ -72,9 +81,13 @@ export function MobileDashboardHome({
   me,
   now,
   myLogs,
+  allLogs,
+  piketOverrides = {},
   serviceInfo,
   latestAnnouncement,
   unreadAnnouncementsCount = 0,
+  unreadSuggestionsCount = 0,
+  hijriOffset = 0,
   showMenuLabels = true,
   avatars,
   isDark,
@@ -82,6 +95,16 @@ export function MobileDashboardHome({
   onNavigate,
 }: MobileDashboardHomeProps) {
   const admin = isAdmin(me);
+  const todayPiketEntries = evaluatePiketAttendanceForDate(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    allLogs ?? myLogs,
+    {},
+    now.getTime(),
+    piketOverrides
+  );
+  const hijriToday = formatHijriDateId(now, hijriOffset);
   const lastLog = myLogs.length > 0 ? myLogs[myLogs.length - 1] : null;
   const openCheckIn = isActiveOpenCheckIn(lastLog, now.getTime());
   const isIzinToday = Boolean(
@@ -436,7 +459,10 @@ export function MobileDashboardHome({
             <div className="mt-1.5 text-2xl sm:text-[1.75rem] font-bold tracking-tight leading-tight">
               {statusHeading}
             </div>
-            <div className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-white/95">
+            <div className="mt-1 text-[11px] font-medium text-white/80 truncate">
+              {hijriToday} · {formatDateId(now)}
+            </div>
+            <div className="mt-2.5 inline-flex items-center gap-1 text-sm font-medium text-white/95">
               <span>{statusAction}</span>
               <ChevronRight className="h-4 w-4" />
             </div>
@@ -455,6 +481,12 @@ export function MobileDashboardHome({
       <div className="grid grid-cols-4 gap-x-2.5 gap-y-4">
         {menuItems.map((item) => {
           const Icon = item.icon;
+          const badgeCount =
+            item.key === 'usulan' && admin
+              ? unreadSuggestionsCount
+              : item.key === 'pengumuman'
+                ? unreadAnnouncementsCount
+                : 0;
           return (
             <button
               key={item.key}
@@ -465,10 +497,15 @@ export function MobileDashboardHome({
               className="flex flex-col items-center gap-2 group cursor-pointer focus-visible:outline-none"
             >
               <div
-                className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center shadow-sm transition-transform group-active:scale-95"
+                className="relative h-14 w-14 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center shadow-sm transition-transform group-active:scale-95"
                 style={{ backgroundColor: item.bg, color: item.color }}
               >
                 <Icon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={2} />
+                {badgeCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#ef4444] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-sm ring-2 ring-white">
+                    {badgeCount > 9 ? '9+' : badgeCount}
+                  </span>
+                )}
               </div>
               {showMenuLabels && (
                 <span
@@ -481,6 +518,120 @@ export function MobileDashboardHome({
             </button>
           );
         })}
+      </div>
+
+      {/* Piket Hari Ini */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold leading-tight" style={{ color: 'var(--ks-ink)' }}>
+              Piket Hari Ini
+            </h2>
+            <p className="text-[11px] truncate" style={{ color: 'var(--ks-mut)' }}>
+              {formatDateId(now)} · {todayPiketEntries.length} terjadwal
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('piket')}
+            className="text-xs font-semibold cursor-pointer shrink-0"
+            style={{ color: isDark ? 'var(--ks-gold-soft)' : '#1b4e5f' }}
+          >
+            Lihat Jadwal
+          </button>
+        </div>
+
+        <div
+          className="rounded-3xl border overflow-hidden shadow-sm"
+          style={{
+            backgroundColor: 'var(--ks-card)',
+            borderColor: 'var(--ks-line)',
+            boxShadow: '0 8px 24px rgba(15, 31, 22, 0.05)',
+          }}
+        >
+          {todayPiketEntries.length === 0 ? (
+            <div className="p-5 text-center space-y-1.5">
+              <div className="text-xs font-semibold" style={{ color: 'var(--ks-ink)' }}>
+                Tidak ada jadwal piket khusus hari ini
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+                Ketuk Lihat Jadwal untuk memeriksa rolingan lengkap.
+              </div>
+            </div>
+          ) : (
+            <ul className="divide-y max-h-[340px] overflow-y-auto" style={{ borderColor: 'var(--ks-line)' }}>
+              {todayPiketEntries.map((entry) => {
+                const statusMeta =
+                  entry.status === 'hadir'
+                    ? { label: `Hadir ${entry.checkInTimeLabel ?? ''}`.trim(), bg: '#dcfce7', color: '#15803d' }
+                    : entry.status === 'izin'
+                      ? { label: 'Izin', bg: '#fef3c7', color: '#b45309' }
+                      : entry.status === 'telat_10'
+                        ? { label: `Telat ${entry.lateMinutes}m`, bg: '#fee2e2', color: '#b91c1c' }
+                        : entry.status === 'belum_absen'
+                          ? { label: 'Belum absen', bg: '#fee2e2', color: '#b91c1c' }
+                          : { label: 'Terjadwal', bg: '#f1f5f9', color: '#475569' };
+                const isMe = entry.uid === me.uid;
+                return (
+                  <li
+                    key={`${entry.uid}-${entry.code}`}
+                    className="px-4 py-3 flex items-center justify-between gap-2.5"
+                    style={{
+                      borderColor: 'var(--ks-line)',
+                      backgroundColor: isMe
+                        ? 'color-mix(in srgb, #1b4e5f 7%, transparent)'
+                        : undefined,
+                    }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <StaffAvatar
+                        name={entry.name}
+                        photoUrl={avatars?.[entry.uid]}
+                        sizeClass="h-9 w-9"
+                        textClass="text-xs"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-semibold truncate" style={{ color: 'var(--ks-ink)' }}>
+                          {entry.name}
+                          {isMe && (
+                            <span className="ml-1.5 text-[10px] font-bold" style={{ color: '#1b4e5f' }}>
+                              (Anda)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px]" style={{ color: 'var(--ks-mut)' }}>
+                          <span
+                            className="px-1.5 py-0.5 rounded font-semibold text-[10px]"
+                            style={{ backgroundColor: entry.shift.bg, color: entry.shift.color }}
+                          >
+                            {entry.shift.label}
+                          </span>
+                          <span className="tabular-nums truncate">{entry.shift.range}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {admin || isMe ? (
+                      <span
+                        className="px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 whitespace-nowrap tabular-nums"
+                        style={{ backgroundColor: statusMeta.bg, color: statusMeta.color }}
+                      >
+                        {statusMeta.label}
+                      </span>
+                    ) : (
+                      <span
+                        className="px-2 py-0.5 rounded-lg text-[10px] font-semibold shrink-0 whitespace-nowrap"
+                        style={{ backgroundColor: entry.shift.bg, color: entry.shift.color }}
+                      >
+                        {entry.code}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
 
       {/* Info Terbaru */}

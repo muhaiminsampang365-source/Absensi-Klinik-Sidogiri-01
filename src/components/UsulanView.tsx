@@ -2,6 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   CheckCircle2,
   MessageSquarePlus,
   Send,
@@ -36,11 +37,20 @@ export function UsulanView({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; isWarning: boolean } | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [statusFilter, setStatusFilter] = useState<'all' | SuggestionStatus>('all');
+
+  const newCount = useMemo(
+    () => suggestions.filter((s) => s.status === 'baru').length,
+    [suggestions]
+  );
 
   const visibleItems = useMemo(() => {
-    if (adminUser) return suggestions;
-    return suggestions.filter((s) => s.uid === me.uid);
-  }, [suggestions, adminUser, me.uid]);
+    const base = adminUser
+      ? suggestions
+      : suggestions.filter((s) => s.uid === me.uid);
+    if (!adminUser || statusFilter === 'all') return base;
+    return base.filter((s) => s.status === statusFilter);
+  }, [suggestions, adminUser, me.uid, statusFilter]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -139,6 +149,42 @@ export function UsulanView({
         </div>
       </div>
 
+      {adminUser && newCount > 0 && (
+        <div
+          role="status"
+          className="rounded-2xl border p-3.5 flex items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'color-mix(in srgb, #6d28d9 10%, var(--ks-card))',
+            borderColor: 'rgba(109, 40, 217, 0.30)',
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className="h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-white"
+              style={{ backgroundColor: '#6d28d9' }}
+            >
+              <Bell className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 text-xs leading-snug">
+              <div className="font-bold" style={{ color: 'var(--ks-ink)' }}>
+                {newCount} masukan baru menunggu dibaca
+              </div>
+              <div style={{ color: 'var(--ks-mut)' }}>
+                Notifikasi otomatis untuk Admin &amp; Kabag
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusFilter(statusFilter === 'baru' ? 'all' : 'baru')}
+            className="px-3 min-h-[34px] rounded-xl text-[11px] font-semibold text-white shrink-0 cursor-pointer whitespace-nowrap"
+            style={{ backgroundColor: '#6d28d9' }}
+          >
+            {statusFilter === 'baru' ? 'Semua' : 'Lihat Baru'}
+          </button>
+        </div>
+      )}
+
       {/* Form */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
@@ -230,8 +276,37 @@ export function UsulanView({
 
       {/* List */}
       <div className="space-y-3">
-        <div className="text-xs font-bold uppercase tracking-wider px-1" style={{ color: 'var(--ks-mut)' }}>
-          {adminUser ? `Kotak Masuk (${visibleItems.length})` : `Riwayat Masukan Anda (${visibleItems.length})`}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ks-mut)' }}>
+            {adminUser ? `Kotak Masuk (${visibleItems.length})` : `Riwayat Masukan Anda (${visibleItems.length})`}
+          </div>
+          {adminUser && suggestions.length > 0 && (
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-xl border" style={{ backgroundColor: 'var(--ks-card)', borderColor: 'var(--ks-line)' }}>
+              {(
+                [
+                  { id: 'all', label: 'Semua' },
+                  { id: 'baru', label: `Baru (${newCount})` },
+                  { id: 'ditindaklanjuti', label: 'Selesai' },
+                ] as const
+              ).map((tab) => {
+                const active = statusFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap tabular-nums"
+                    style={{
+                      backgroundColor: active ? '#6d28d9' : 'transparent',
+                      color: active ? '#ffffff' : 'var(--ks-mut)',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {visibleItems.length === 0 ? (

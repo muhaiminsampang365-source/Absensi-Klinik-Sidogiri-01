@@ -24,9 +24,11 @@ import {
   INITIAL_ATTENDANCE_POLICY,
   StaffMember,
   buildBisyarahSummary,
+  formatHijriMonthId,
   formatHoursMinutes,
   formatRupiah,
   isAdmin,
+  pad2,
 } from '../data/clinicData';
 import {
   BiometricCredentialRecord,
@@ -46,6 +48,7 @@ interface PersonalSlipBisyarahViewProps {
   me: StaffMember;
   myLogs: AttendanceLog[];
   attendancePolicy?: AttendancePolicy;
+  hijriOffset?: number;
   onBack: () => void;
 }
 
@@ -53,6 +56,7 @@ export function PersonalSlipBisyarahView({
   me,
   myLogs,
   attendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  hijriOffset = 0,
   onBack,
 }: PersonalSlipBisyarahViewProps) {
   const now = new Date();
@@ -173,6 +177,10 @@ export function PersonalSlipBisyarahView({
         </div>
         <div className="mt-1 text-xs text-white/85">
           Periode {FULL_MONTH_NAMES_ID[selectedMonth]} {selectedYear}
+          {(() => {
+            const hj = formatHijriMonthId(`${selectedYear}-${pad2(selectedMonth + 1)}`, hijriOffset);
+            return hj ? ` · ${hj}` : '';
+          })()}
         </div>
       </div>
 

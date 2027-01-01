@@ -14,6 +14,8 @@ export interface AnnouncementItem {
   authorName: string;
   authorUid: string;
   createdAt: number;
+  updatedAt?: number;
+  expiresAt?: number;
 }
 
 export interface BukberInfo {
@@ -223,4 +225,11 @@ export function formatShortDateTimeId(ts: number): string {
   const hh = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   return `${dd}/${mm}/${yyyy} · ${hh}.${min} WIB`;
+}
+
+export function isAnnouncementExpired(
+  item: Pick<AnnouncementItem, 'expiresAt'>,
+  nowMs: number = Date.now()
+): boolean {
+  return typeof item.expiresAt === 'number' && item.expiresAt > 0 && nowMs >= item.expiresAt;
 }

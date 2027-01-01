@@ -21,6 +21,8 @@ import {
   formatClock,
   formatDuration,
   formatFullDateId,
+  formatHijriDateId,
+  formatHijriShortId,
   formatStatusDisplay,
   getFixedShift,
   getShiftOptionsForUser,
@@ -62,6 +64,7 @@ interface AbsenViewProps {
     kind: AttendanceKind,
     shiftSel: ShiftKey
   ) => Promise<FeedbackState | null>;
+  hijriOffset?: number;
 }
 
 export function AbsenView({
@@ -75,6 +78,7 @@ export function AbsenView({
   onAutoAbsenHandled,
   onLogout,
   onSubmitAttendance,
+  hijriOffset = 0,
 }: AbsenViewProps) {
   const [kind, setKind] = useState<AttendanceKind>('Masuk');
   const [shiftSel, setShiftSel] = useState<ShiftKey>(() => {
@@ -334,6 +338,9 @@ export function AbsenView({
             >
               Absensi Hari Ini
             </h2>
+            <div className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--ks-accent)' }}>
+              {formatHijriDateId(now, hijriOffset)} · {formatFullDateId(now)}
+            </div>
             <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
               Masuk sebagai{' '}
               <span className="font-semibold" style={{ color: 'var(--ks-ink)' }}>
@@ -582,6 +589,9 @@ export function AbsenView({
                   <span className="font-medium text-right tabular-nums" style={{ color: 'var(--ks-ink)' }}>
                     {formatFullDateId(new Date(activeCheckIn.ts))} ·{' '}
                     {formatClock(new Date(activeCheckIn.ts))}
+                    <span className="block text-[11px] font-normal" style={{ color: 'var(--ks-mut)' }}>
+                      {formatHijriShortId(new Date(activeCheckIn.ts), hijriOffset)}
+                    </span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-1.5 border-t" style={{ borderColor: 'var(--ks-line)' }}>
@@ -657,6 +667,11 @@ export function AbsenView({
                       </div>
                       <div className="text-xs mt-0.5" style={{ color: 'var(--ks-mut)' }}>
                         {izin ? 'Tanpa jam piket' : log.m}
+                        {log.ts ? (
+                          <span className="ml-1.5" style={{ color: 'var(--ks-accent)' }}>
+                            · {formatHijriShortId(new Date(log.ts), hijriOffset)}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                     <span

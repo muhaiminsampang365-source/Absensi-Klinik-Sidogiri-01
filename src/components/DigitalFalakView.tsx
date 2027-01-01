@@ -13,12 +13,19 @@ import { calculateFalakForDate, getNextPrayerCountdown } from '../utils/falak';
 
 interface DigitalFalakViewProps {
   now: Date;
+  hijriOffset?: number;
+  onHijriOffsetChange?: (offset: number) => void;
   onBack: () => void;
 }
 
-export function DigitalFalakView({ now, onBack }: DigitalFalakViewProps) {
+export function DigitalFalakView({
+  now,
+  hijriOffset: controlledOffset,
+  onHijriOffsetChange,
+  onBack,
+}: DigitalFalakViewProps) {
   const [dayOffset, setDayOffset] = useState(0);
-  const [hijriOffset, setHijriOffset] = useState<number>(() => {
+  const [localOffset, setLocalOffset] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem(COMMUNITY_STORAGE_KEYS.falakOffset));
       return Number.isFinite(saved) && saved >= -2 && saved <= 2 ? saved : 0;
@@ -26,6 +33,7 @@ export function DigitalFalakView({ now, onBack }: DigitalFalakViewProps) {
       return 0;
     }
   });
+  const hijriOffset = typeof controlledOffset === 'number' ? controlledOffset : localOffset;
 
   const targetDate = useMemo(() => {
     const d = new Date(now);
@@ -44,7 +52,8 @@ export function DigitalFalakView({ now, onBack }: DigitalFalakViewProps) {
 
   const updateHijriOffset = (next: number) => {
     const clamped = Math.max(-2, Math.min(2, next));
-    setHijriOffset(clamped);
+    setLocalOffset(clamped);
+    onHijriOffsetChange?.(clamped);
     try {
       localStorage.setItem(COMMUNITY_STORAGE_KEYS.falakOffset, String(clamped));
     } catch {

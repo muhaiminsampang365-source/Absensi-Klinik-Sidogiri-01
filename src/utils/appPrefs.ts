@@ -68,6 +68,8 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
 
 const PREFS_STORAGE_KEY = 'ks_app_prefs';
 const SEEN_ANN_STORAGE_KEY = 'ks_seen_announcements';
+const SEEN_SUG_STORAGE_KEY = 'ks_seen_suggestions';
+const HIJRI_OFFSET_STORAGE_KEY = 'ks_falak_hijri_offset';
 
 export function clampScalePercent(val: number): number {
   if (!Number.isFinite(val)) return 100;
@@ -207,6 +209,44 @@ export function saveSeenAnnouncementIds(ids: Iterable<string>): void {
   try {
     const arr = Array.from(new Set(ids)).slice(-150);
     localStorage.setItem(SEEN_ANN_STORAGE_KEY, JSON.stringify(arr));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSeenSuggestionIds(): Set<string> | null {
+  try {
+    const raw = localStorage.getItem(SEEN_SUG_STORAGE_KEY);
+    if (raw === null) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set<string>(parsed.map(String)) : new Set<string>();
+  } catch {
+    return null;
+  }
+}
+
+export function saveSeenSuggestionIds(ids: Iterable<string>): void {
+  try {
+    const arr = Array.from(new Set(ids)).slice(-200);
+    localStorage.setItem(SEEN_SUG_STORAGE_KEY, JSON.stringify(arr));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadHijriOffset(): number {
+  try {
+    const saved = Number(localStorage.getItem(HIJRI_OFFSET_STORAGE_KEY));
+    return Number.isFinite(saved) && saved >= -2 && saved <= 2 ? saved : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveHijriOffset(offset: number): void {
+  try {
+    const clamped = Math.max(-2, Math.min(2, Math.round(offset)));
+    localStorage.setItem(HIJRI_OFFSET_STORAGE_KEY, String(clamped));
   } catch {
     // ignore storage errors
   }

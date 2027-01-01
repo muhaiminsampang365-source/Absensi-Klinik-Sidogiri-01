@@ -1152,6 +1152,8 @@ export function subscribeCommunityData(
           let meta: {
             p?: string;
             ts?: number;
+            up?: number;
+            ex?: number;
             a?: string;
             u?: string;
             th?: string;
@@ -1183,6 +1185,8 @@ export function subscribeCommunityData(
             authorName: meta.a ?? 'Admin',
             authorUid: meta.u ?? '',
             createdAt: typeof meta.ts === 'number' ? meta.ts : 0,
+            updatedAt: typeof meta.up === 'number' ? meta.up : undefined,
+            expiresAt: typeof meta.ex === 'number' ? meta.ex : undefined,
           });
           continue;
         }
@@ -1357,6 +1361,8 @@ export async function saveAnnouncement(
   if (item.theme) metaObj.th = item.theme;
   if (item.refNumber?.trim()) metaObj.rn = item.refNumber.trim().slice(0, 45);
   if (item.greeting?.trim()) metaObj.gr = item.greeting.trim().slice(0, 60);
+  if (typeof item.updatedAt === 'number' && item.updatedAt > 0) metaObj.up = item.updatedAt;
+  if (typeof item.expiresAt === 'number' && item.expiresAt > 0) metaObj.ex = item.expiresAt;
 
   const payload = {
     judul: item.title.trim().slice(0, 80) || 'Pengumuman',

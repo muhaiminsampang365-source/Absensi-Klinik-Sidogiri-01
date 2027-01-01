@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
-import { AnnouncementBanner } from './components/AnnouncementArt';
+import { AnnouncementBanner, SuggestionBanner } from './components/AnnouncementArt';
 import { KioskAttendanceResult, LoginModal } from './components/LoginModal';
 import { AppUpdateManager } from './components/AppUpdateManager';
 import { AbsenView } from './components/AbsenView';
@@ -50,10 +50,14 @@ import {
   AppPreferences,
   applyAppPreferences,
   loadAppPreferences,
+  loadHijriOffset,
   loadSeenAnnouncementIds,
+  loadSeenSuggestionIds,
   playNotificationSound,
   saveAppPreferences,
+  saveHijriOffset,
   saveSeenAnnouncementIds,
+  saveSeenSuggestionIds,
 } from './utils/appPrefs';
 import {
   AnnouncementItem,
@@ -61,6 +65,7 @@ import {
   BukberInfo,
   BukberRsvp,
   SuggestionItem,
+  isAnnouncementExpired,
   loadStoredAnnouncements,
   loadStoredAuthPasswords,
   loadStoredBukberInfo,
@@ -237,17 +242,28 @@ export default function App() {
     loadStoredGallery()
   );
   const [prefs, setPrefs] = useState<AppPreferences>(() => loadAppPreferences());
+  const [hijriOffset, setHijriOffset] = useState<number>(() => loadHijriOffset());
   const [seenAnnIds, setSeenAnnIds] = useState<Set<string>>(() => {
     return loadSeenAnnouncementIds() ?? new Set<string>();
   });
+  const [seenSuggestionIds, setSeenSuggestionIds] = useState<Set<string>>(() => {
+    return loadSeenSuggestionIds() ?? new Set<string>();
+  });
   const [annToast, setAnnToast] = useState<AnnouncementItem | null>(null);
+  const [suggestionToast, setSuggestionToast] = useState<SuggestionItem | null>(null);
   const seenInitializedRef = useRef<boolean>(loadSeenAnnouncementIds() !== null);
   const seenAnnIdsRef = useRef<Set<string>>(seenAnnIds);
+  const seenSugInitializedRef = useRef<boolean>(loadSeenSuggestionIds() !== null);
+  const seenSugIdsRef = useRef<Set<string>>(seenSuggestionIds);
   const prefsRef = useRef<AppPreferences>(prefs);
 
   useEffect(() => {
     seenAnnIdsRef.current = seenAnnIds;
   }, [seenAnnIds]);
+
+  useEffect(() => {
+    seenSugIdsRef.current = seenSuggestionIds;
+  }, [seenSuggestionIds]);
 
   useEffect(() => {
     prefsRef.current = prefs;
@@ -257,6 +273,11 @@ export default function App() {
 
   const handleUpdatePrefs = useCallback((patch: Partial<AppPreferences>) => {
     setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleHijriOffsetChange = useCallback((next: number) => {
+    setHijriOffset(next);
+    saveHijriOffset(next);
   }, []);
 
   const [me, setMe] = useState<StaffMember | null>(() => {
@@ -269,6 +290,11 @@ export default function App() {
       return null;
     }
   });
+  const meRef = useRef<StaffMember | null>(me);
+
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
 
   const [logs, setLogs] = useState<AttendanceLog[]>(() => {
     try {
@@ -475,15 +501,16 @@ export default function App() {
         setPiketOverrides(remotePiketOverrides);
         saveStoredPiketOverrides(remotePiketOverrides);
 
-        // Detect newly published announcements & trigger sound + banner + system notification
-        const incomingIds = remoteAnn.map((a) => a.id);
+        // Detect newly published active announcements & trigger sound + banner + system notification
+        const activeRemoteAnn = remoteAnn.filter((a) => !isAnnouncementExpired(a));
+        const incomingIds = activeRemoteAnn.map((a) => a.id);
         if (!seenInitializedRef.current) {
           seenInitializedRef.current = true;
           const seeded = new Set(incomingIds);
           setSeenAnnIds(seeded);
           saveSeenAnnouncementIds(seeded);
         } else {
-          const unseen = remoteAnn.filter((a) => !seenAnnIdsRef.current.has(a.id));
+          const unseen = activeRemoteAnn.filter((a) => !seenAnnIdsRef.current.has(a.id));
           if (unseen.length > 0) {
             const newest = [...unseen].sort((a, b) => b.createdAt - a.createdAt)[0];
             if (newest) {
@@ -498,6 +525,43 @@ export default function App() {
                 try {
                   new Notification(`Pengumuman: ${newest.title}`, {
                     body: newest.body,
+                    icon: '/pwa-192x192.png?v=2',
+                  });
+                } catch {
+                  // ignore notification errors in WebView
+                }
+              }
+            }
+          }
+        }
+
+        // Detect newly submitted suggestions & notify Admin/Kabag
+        const incomingSugIds = remoteSuggestions.map((s) => s.id);
+        if (!seenSugInitializedRef.current) {
+          seenSugInitializedRef.current = true;
+          const seededSug = new Set(incomingSugIds);
+          seenSugIdsRef.current = seededSug;
+          setSeenSuggestionIds(seededSug);
+          saveSeenSuggestionIds(seededSug);
+        } else if (isAdmin(meRef.current)) {
+          const unseenSug = remoteSuggestions.filter(
+            (s) => s.status === 'baru' && !seenSugIdsRef.current.has(s.id)
+          );
+          if (unseenSug.length > 0) {
+            const newestSug = [...unseenSug].sort((a, b) => b.createdAt - a.createdAt)[0];
+            if (newestSug) {
+              setSuggestionToast(newestSug);
+              if (prefsRef.current.soundEnabled) {
+                playNotificationSound();
+              }
+              if (
+                typeof Notification !== 'undefined' &&
+                Notification.permission === 'granted'
+              ) {
+                try {
+                  const senderLabel = newestSug.anonymous ? 'Anonim' : newestSug.name;
+                  new Notification(`${newestSug.category} Baru: ${senderLabel}`, {
+                    body: newestSug.message,
                     icon: '/pwa-192x192.png?v=2',
                   });
                 } catch {
@@ -558,6 +622,16 @@ export default function App() {
   }, [dbReady, me]);
 
   const userIsAdmin = isAdmin(me);
+
+  const activeAnnouncements = useMemo(
+    () => announcements.filter((a) => !isAnnouncementExpired(a)),
+    [announcements]
+  );
+
+  const unreadSuggestionsCount = useMemo(
+    () => suggestions.filter((s) => s.status === 'baru').length,
+    [suggestions]
+  );
 
   const myLogs = useMemo(() => {
     if (!me) return [];
@@ -683,9 +757,18 @@ export default function App() {
     if (route === 'pengumuman') {
       const nextSeen = new Set<string>(seenAnnIdsRef.current);
       for (const a of announcements) nextSeen.add(a.id);
+      seenAnnIdsRef.current = nextSeen;
       setSeenAnnIds(nextSeen);
       saveSeenAnnouncementIds(nextSeen);
       setAnnToast(null);
+    }
+    if (route === 'usulan' && userIsAdmin) {
+      const nextSeenSug = new Set<string>(seenSugIdsRef.current);
+      for (const s of suggestions) nextSeenSug.add(s.id);
+      seenSugIdsRef.current = nextSeenSug;
+      setSeenSuggestionIds(nextSeenSug);
+      saveSeenSuggestionIds(nextSeenSug);
+      setSuggestionToast(null);
     }
     setDashboardRoute(route);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -937,6 +1020,13 @@ export default function App() {
   };
 
   const handleSaveSuggestion = async (item: SuggestionItem): Promise<void> => {
+    if (isAdmin(me)) {
+      const nextSeenSug = new Set<string>(seenSugIdsRef.current);
+      nextSeenSug.add(item.id);
+      seenSugIdsRef.current = nextSeenSug;
+      setSeenSuggestionIds(nextSeenSug);
+      saveSeenSuggestionIds(nextSeenSug);
+    }
     await saveSuggestion(item, me);
     setSuggestions((prev) => {
       const next = [item, ...prev.filter((s) => s.id !== item.id)].sort(
@@ -1944,11 +2034,15 @@ export default function App() {
                 me={me}
                 now={now}
                 myLogs={myLogs}
+                allLogs={logs}
+                piketOverrides={piketOverrides}
                 serviceInfo={serviceInfo}
-                latestAnnouncement={announcements[0] ?? null}
+                latestAnnouncement={activeAnnouncements[0] ?? null}
                 unreadAnnouncementsCount={
-                  announcements.filter((a) => !seenAnnIds.has(a.id)).length
+                  activeAnnouncements.filter((a) => !seenAnnIds.has(a.id)).length
                 }
+                unreadSuggestionsCount={unreadSuggestionsCount}
+                hijriOffset={hijriOffset}
                 showMenuLabels={prefs.showMenuLabels}
                 avatars={avatars}
                 isDark={isDark}
@@ -1961,6 +2055,7 @@ export default function App() {
               <RiwayatCardsView
                 logs={myLogs}
                 attendancePolicy={attendancePolicy}
+                hijriOffset={hijriOffset}
                 title="Riwayat Absensi"
                 subtitle={`${me.n} · ID ${me.uid}`}
                 onBack={() => handleNavigate('home')}
@@ -1998,6 +2093,7 @@ export default function App() {
                   onAutoAbsenHandled={() => setAutoAbsenPending(false)}
                   onLogout={handleLogout}
                   onSubmitAttendance={handleSubmitAttendance}
+                  hijriOffset={hijriOffset}
                 />
               </div>
             )}
@@ -2007,6 +2103,7 @@ export default function App() {
                 me={me}
                 myLogs={myLogs}
                 attendancePolicy={attendancePolicy}
+                hijriOffset={hijriOffset}
                 onBack={() => handleNavigate('home')}
               />
             )}
@@ -2062,7 +2159,12 @@ export default function App() {
             )}
 
             {dashboardRoute === 'falak' && (
-              <DigitalFalakView now={now} onBack={() => handleNavigate('home')} />
+              <DigitalFalakView
+                now={now}
+                hijriOffset={hijriOffset}
+                onHijriOffsetChange={handleHijriOffsetChange}
+                onBack={() => handleNavigate('home')}
+              />
             )}
 
             {dashboardRoute === 'pengumuman' && (
@@ -2155,6 +2257,8 @@ export default function App() {
                 logs={logs}
                 staff={staff}
                 attendancePolicy={attendancePolicy}
+                piketOverrides={piketOverrides}
+                hijriOffset={hijriOffset}
                 onClearLogs={handleClearLogs}
               />
             )}
@@ -2188,6 +2292,22 @@ export default function App() {
               item={annToast}
               onOpen={() => handleNavigate('pengumuman')}
               onDismiss={() => setAnnToast(null)}
+            />
+          )}
+
+          {/* Floating ringing suggestion notification banner for Admin & Kabag */}
+          {userIsAdmin && suggestionToast && !annToast && (
+            <SuggestionBanner
+              item={suggestionToast}
+              onOpen={() => handleNavigate('usulan')}
+              onDismiss={() => {
+                const nextSeenSug = new Set<string>(seenSugIdsRef.current);
+                nextSeenSug.add(suggestionToast.id);
+                seenSugIdsRef.current = nextSeenSug;
+                setSeenSuggestionIds(nextSeenSug);
+                saveSeenSuggestionIds(nextSeenSug);
+                setSuggestionToast(null);
+              }}
             />
           )}
         </div>

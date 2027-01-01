@@ -5,6 +5,8 @@ import {
   AttendancePolicy,
   FULL_MONTH_NAMES_ID,
   INITIAL_ATTENDANCE_POLICY,
+  formatHijriMonthId,
+  formatHijriShortId,
   formatStatusDisplay,
   isIzinLog,
   pad2,
@@ -15,6 +17,7 @@ import {
 interface RiwayatCardsViewProps {
   logs: AttendanceLog[];
   attendancePolicy?: AttendancePolicy;
+  hijriOffset?: number;
   title?: string;
   subtitle?: string;
   onBack?: () => void;
@@ -159,6 +162,7 @@ function buildGroupedCards(logs: AttendanceLog[]): HistoryCardItem[] {
 export function RiwayatCardsView({
   logs,
   attendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  hijriOffset = 0,
   title = 'Riwayat Absensi',
   subtitle,
   onBack,
@@ -263,11 +267,15 @@ export function RiwayatCardsView({
                 color: 'var(--ks-ink)',
               }}
             >
-              {FULL_MONTH_NAMES_ID.map((name, idx) => (
-                <option key={name} value={idx}>
-                  {name}
-                </option>
-              ))}
+              {FULL_MONTH_NAMES_ID.map((name, idx) => {
+                const mk = `${draftYear}-${pad2(idx + 1)}`;
+                const hj = formatHijriMonthId(mk, hijriOffset);
+                return (
+                  <option key={name} value={idx}>
+                    {name}{hj ? ` (${hj})` : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
@@ -372,6 +380,12 @@ export function RiwayatCardsView({
                       >
                         {item.dateLabel}
                         {item.shift ? ` · ${item.shift}` : ''}
+                      </div>
+                      <div
+                        className="text-[11px] font-medium mt-0.5"
+                        style={{ color: 'var(--ks-accent)' }}
+                      >
+                        {formatHijriShortId(new Date(item.dateTs), hijriOffset)}
                       </div>
                       <span
                         className="inline-block mt-1.5 px-2.5 py-0.5 rounded-lg text-xs font-semibold"

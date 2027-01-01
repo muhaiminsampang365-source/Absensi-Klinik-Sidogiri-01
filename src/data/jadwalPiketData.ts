@@ -1,6 +1,8 @@
 import {
   AttendanceLog,
   CUSTOM_PIKET_SLOTS_BY_UID,
+  PETUGAS_UIDS,
+  formatHoursMinutes,
   isIzinLog,
   normalizePersonName,
   pad2,
@@ -745,6 +747,99 @@ export function getPiketForStaff(
 
 export function countScheduleDays(schedule: StaffPiketSchedule): number {
   return Object.values(schedule.days).filter(Boolean).length;
+}
+
+export function getShiftDurationMinutesForStaff(uid: string, code: PiketCode): number {
+  const custom = CUSTOM_PIKET_SLOTS_BY_UID[uid]?.[code];
+  if (custom) return custom.durationMinutes;
+
+  // Sopir Ambulan: Pagi (07:00-15:00) & Sore (15:00-23:00) = 8 jam
+  if (uid === '14480026' || uid === '14480025') {
+    return code === 'M' ? 10 * 60 : 8 * 60;
+  }
+
+  // Petugas shift: Pagi/Sore = 8 jam, Malam = 10 jam
+  if (PETUGAS_UIDS.includes(uid)) {
+    return code === 'M' ? 10 * 60 : 8 * 60;
+  }
+
+  // Shift reguler: Pagi 07:00-14:00 (7j), Sore 14:00-21:00 (7j), Malam 21:00-07:00 (10j)
+  return code === 'M' ? 10 * 60 : 7 * 60;
+}
+
+export interface ScheduledPiketQuota {
+  uid: string;
+  name: string;
+  monthlyDays: number;
+  monthlyMinutes: number;
+  minDailyMinutes: number;
+  maxDailyMinutes: number;
+  todayCode: PiketCode | null;
+  todayMinutes: number;
+  dailyLabel: string;
+}
+
+export function getScheduledPiketQuotaForStaff(
+  schedule: StaffPiketSchedule,
+  todayDay: number = new Date().getDate()
+): ScheduledPiketQuota {
+  let monthlyDays = 0;
+  let monthlyMinutes = 0;
+  let minDailyMinutes = Infinity;
+  let maxDailyMinutes = 0;
+
+  for (const [, code] of Object.entries(schedule.days)) {
+    if (!code) continue;
+    const mins = getShiftDurationMinutesForStaff(schedule.uid, code);
+    monthlyDays += 1;
+    monthlyMinutes += mins;
+    if (mins < minDailyMinutes) minDailyMinutes = mins;
+    if (mins > maxDailyMinutes) maxDailyMinutes = mins;
+  }
+
+  if (monthlyDays === 0) {
+    minDailyMinutes = 0;
+    maxDailyMinutes = 0;
+  }
+
+  const todayCode = schedule.days[todayDay] ?? null;
+  const todayMinutes = todayCode
+    ? getShiftDurationMinutesForStaff(schedule.uid, todayCode)
+    : 0;
+
+  const dailyLabel =
+    monthlyDays === 0
+      ? '—'
+      : minDailyMinutes === maxDailyMinutes
+        ? formatHoursMinutes(minDailyMinutes)
+        : `${formatHoursMinutes(minDailyMinutes)}–${formatHoursMinutes(maxDailyMinutes)}`;
+
+  return {
+    uid: schedule.uid,
+    name: schedule.name,
+    monthlyDays,
+    monthlyMinutes,
+    minDailyMinutes,
+    maxDailyMinutes,
+    todayCode,
+    todayMinutes,
+    dailyLabel,
+  };
+}
+
+export function buildScheduleQuotaMap(
+  overrides: PiketOverrideMap = {},
+  todayDay: number = new Date().getDate()
+): Record<string, ScheduledPiketQuota> {
+  const map: Record<string, ScheduledPiketQuota> = {};
+  const merged = buildMergedPiketSchedules(overrides);
+  for (const sched of merged) {
+    const quota = getScheduledPiketQuotaForStaff(sched, todayDay);
+    map[sched.uid] = quota;
+    const norm = normalizePersonName(sched.name);
+    if (norm) map[norm] = quota;
+  }
+  return map;
 }
 
 export function buildWaWarningMessage(reason: 'belum_absen' | 'telat_10'): string {

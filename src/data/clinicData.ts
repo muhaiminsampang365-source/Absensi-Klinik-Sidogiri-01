@@ -877,23 +877,71 @@ export function formatDecimalHours(minutes: number): string {
   return (safe / 60).toFixed(1);
 }
 
-export function formatHijriDateId(date: Date): string {
+function readDefaultHijriOffset(): number {
+  try {
+    const saved = Number(localStorage.getItem('ks_falak_hijri_offset'));
+    return Number.isFinite(saved) && saved >= -2 && saved <= 2 ? saved : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function getHijriParts(
+  date: Date,
+  offsetDays?: number
+): { day: string; month: string; year: string } | null {
+  const effectiveOffset = typeof offsetDays === 'number' ? offsetDays : readDefaultHijriOffset();
+  const adjusted = new Date(date.getTime() + effectiveOffset * 86400000);
   try {
     const formatter = new Intl.DateTimeFormat('id-ID-u-ca-islamic', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
     });
-    const parts = formatter.formatToParts(date);
+    const parts = formatter.formatToParts(adjusted);
     const day = parts.find((p) => p.type === 'day')?.value ?? '';
     const month = parts.find((p) => p.type === 'month')?.value ?? '';
-    const year = parts.find((p) => p.type === 'year')?.value ?? '';
-    const dayName = date.getDay() === 0 ? 'AHAD' : DAY_NAMES_ID[date.getDay()].toUpperCase();
+    const year = (parts.find((p) => p.type === 'year')?.value ?? '').replace(/\s*H$/i, '').trim();
     if (day && month && year) {
-      return `${dayName}, ${day} ${month} ${year.replace(/\s*H$/i, '')}`;
+      return { day, month, year };
     }
   } catch {
     // fallback below
+  }
+  return null;
+}
+
+export function formatHijriShortId(date: Date, offsetDays?: number): string {
+  const parts = getHijriParts(date, offsetDays);
+  if (parts) {
+    return `${parts.day} ${parts.month} ${parts.year} H`;
+  }
+  return formatDateId(date);
+}
+
+export function formatHijriMonthId(monthKey: string, offsetDays?: number): string {
+  const match = monthKey.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return '';
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const start = getHijriParts(new Date(year, monthIdx, 1), offsetDays);
+  const lastDay = new Date(year, monthIdx + 1, 0).getDate();
+  const end = getHijriParts(new Date(year, monthIdx, lastDay), offsetDays);
+  if (!start || !end) return '';
+  if (start.month === end.month && start.year === end.year) {
+    return `${start.month} ${start.year} H`;
+  }
+  if (start.year === end.year) {
+    return `${start.month}–${end.month} ${start.year} H`;
+  }
+  return `${start.month} ${start.year}–${end.month} ${end.year} H`;
+}
+
+export function formatHijriDateId(date: Date, offsetDays?: number): string {
+  const parts = getHijriParts(date, offsetDays);
+  const dayName = date.getDay() === 0 ? 'AHAD' : DAY_NAMES_ID[date.getDay()].toUpperCase();
+  if (parts) {
+    return `${dayName}, ${parts.day} ${parts.month} ${parts.year} H`;
   }
   return formatFullDateId(date);
 }
@@ -1614,9 +1662,14 @@ export function saveStoredServiceInfo(info: ClinicServiceInfo): void {
   }
 }
 
-export function exportLogsToCsv(logs: AttendanceLog[], labelSuffix?: string): void {
+export function exportLogsToCsv(
+  logs: AttendanceLog[],
+  labelSuffix?: string,
+  hijriOffsetDays?: number
+): void {
   const header = [
     'Waktu',
+    'Tanggal Hijriyah',
     'Nama',
     'Jabatan',
     'Jenis',
@@ -1634,8 +1687,10 @@ export function exportLogsToCsv(logs: AttendanceLog[], labelSuffix?: string): vo
     const m = parseAttendanceMetrics(l);
     const rate = getBisyarahRate(l.uid, l.n);
     const potongan = calculateLogDeduction(l, rate);
+    const hijriStr = l.ts ? formatHijriShortId(new Date(l.ts), hijriOffsetDays) : '-';
     return [
       l.w,
+      hijriStr,
       l.n,
       l.r,
       l.k,
@@ -1646,7 +1701,7 @@ export function exportLogsToCsv(logs: AttendanceLog[], labelSuffix?: string): vo
       m.deficitMinutes,
       m.potongBisyarah ? 'Ya' : 'Tidak',
       potongan,
-      l.st,
+      formatStatusDisplay(l.st),
     ]
       .map(escapeCsv)
       .join(',');
@@ -1665,11 +1720,19 @@ export function exportLogsToCsv(logs: AttendanceLog[], labelSuffix?: string): vo
   URL.revokeObjectURL(url);
 }
 
+export interface ScheduleQuotaLookupItem {
+  dailyLabel: string;
+  monthlyMinutes: number;
+  monthlyDays: number;
+}
+
 export function exportLogsToExcel(
   logs: AttendanceLog[],
   staffList: StaffMember[] = [],
   periodLabel = 'Semua Periode',
-  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY
+  policy: AttendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  scheduleQuotaMap?: Record<string, ScheduleQuotaLookupItem>,
+  hijriOffsetDays?: number
 ): void {
   const now = new Date();
   const effectiveLogs = policy.autoCheckoutEnabled
@@ -1684,8 +1747,11 @@ export function exportLogsToExcel(
     'Bisyarah / Hadir (Rp)',
     'Hadir',
     'Izin',
-    'Jam Wajib Piket',
-    'Jam Piket Aktual',
+    'Wajib Piket / Hari',
+    'Hari Jadwal / Bulan',
+    'Wajib Piket / Bulan (Jam)',
+    'Wajib dari Hadir (Jam)',
+    'Jam Piket Aktual (Jam)',
     'Bisyarah Kotor (Rp)',
     'Menit Kena Potong',
     'Potongan Bisyarah (Rp)',
@@ -1693,6 +1759,7 @@ export function exportLogsToExcel(
   ];
   let totalHadir = 0;
   let totalIzin = 0;
+  let totalMonthlySchedMin = 0;
   let totalRequiredMin = 0;
   let totalActualMin = 0;
   let totalKotor = 0;
@@ -1701,8 +1768,14 @@ export function exportLogsToExcel(
   let totalDeductMin = 0;
 
   const payrollData = payrollRows.map((row, idx) => {
+    const quota =
+      (row.uid ? scheduleQuotaMap?.[row.uid] : undefined) ??
+      scheduleQuotaMap?.[row.key];
+    const monthlySchedMin = quota?.monthlyMinutes ?? 0;
+    const monthlySchedDays = quota?.monthlyDays ?? 0;
     totalHadir += row.hadirCount;
     totalIzin += row.izinCount;
+    totalMonthlySchedMin += monthlySchedMin;
     totalRequiredMin += row.requiredMinutes;
     totalActualMin += row.actualMinutes;
     totalKotor += row.bisyarahKotor;
@@ -1716,6 +1789,9 @@ export function exportLogsToExcel(
       row.ratePerHadir,
       row.hadirCount,
       row.izinCount,
+      quota?.dailyLabel ?? '—',
+      monthlySchedDays,
+      Number((monthlySchedMin / 60).toFixed(2)),
       Number((row.requiredMinutes / 60).toFixed(2)),
       Number((row.actualMinutes / 60).toFixed(2)),
       row.bisyarahKotor,
@@ -1731,6 +1807,9 @@ export function exportLogsToExcel(
     '',
     totalHadir,
     totalIzin,
+    '—',
+    '',
+    Number((totalMonthlySchedMin / 60).toFixed(2)),
     Number((totalRequiredMin / 60).toFixed(2)),
     Number((totalActualMin / 60).toFixed(2)),
     totalKotor,
@@ -1745,10 +1824,13 @@ export function exportLogsToExcel(
     { wch: 30 },
     { wch: 22 },
     { wch: 20 },
-    { wch: 10 },
-    { wch: 10 },
+    { wch: 9 },
+    { wch: 9 },
     { wch: 16 },
     { wch: 16 },
+    { wch: 20 },
+    { wch: 18 },
+    { wch: 18 },
     { wch: 20 },
     { wch: 18 },
     { wch: 22 },
@@ -1758,6 +1840,7 @@ export function exportLogsToExcel(
   const header = [
     'No',
     'Waktu',
+    'Tanggal Hijriyah',
     'Nama',
     'Jabatan',
     'Jenis',
@@ -1774,9 +1857,11 @@ export function exportLogsToExcel(
     const m = parseAttendanceMetrics(l);
     const rate = getBisyarahRate(l.uid, l.n);
     const potongan = calculateLogDeduction(l, rate);
+    const hijriStr = l.ts ? formatHijriShortId(new Date(l.ts), hijriOffsetDays) : '-';
     return [
       idx + 1,
       l.w,
+      hijriStr,
       l.n,
       l.r,
       l.k,
@@ -1787,7 +1872,7 @@ export function exportLogsToExcel(
       m.deficitMinutes,
       m.potongBisyarah ? 'Ya' : 'Tidak',
       potongan,
-      l.st,
+      formatStatusDisplay(l.st),
     ];
   });
 
@@ -1795,6 +1880,7 @@ export function exportLogsToExcel(
   detailSheet['!cols'] = [
     { wch: 6 },
     { wch: 15 },
+    { wch: 22 },
     { wch: 28 },
     { wch: 22 },
     { wch: 10 },
@@ -1832,11 +1918,16 @@ export function exportLogsToExcel(
     ['Keterangan', 'Nilai'],
     ['Klinik', 'Klinik Pratama Sidogiri'],
     ['Periode Rekap', periodLabel],
-    ['Waktu Unduh', `${formatDateId(now)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`],
+    [
+      'Waktu Unduh',
+      `${formatDateId(now)} · ${formatHijriShortId(now, hijriOffsetDays)} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
+    ],
     ['Total Log Tercatat', effectiveLogs.length],
     ['Absen Masuk (Hadir)', masuk],
     ['Absen Pulang', pulang],
     ['Izin (Tanpa Jam)', izin],
+    ['Total Wajib Piket Jadwal / Bulan (Jam)', Number((totalMonthlySchedMin / 60).toFixed(2))],
+    ['Total Jam Piket Aktual (Jam)', Number((totalActualMin / 60).toFixed(2))],
     ['Kejadian Potong Bisyarah (Semua Shift)', potongCount],
     ['Total Menit Kena Potong (Semua Shift)', totalDeductibleMinutes],
     ['Total Bisyarah Kotor (Rp)', totalKotor],

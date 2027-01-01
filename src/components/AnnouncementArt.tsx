@@ -5,6 +5,8 @@ import {
   Copy,
   Download,
   Megaphone,
+  MessageSquarePlus,
+  Pencil,
   Share2,
   Trash2,
   Volume2,
@@ -13,7 +15,9 @@ import {
 import {
   AnnouncementItem,
   AnnouncementTheme,
+  SuggestionItem,
   formatShortDateTimeId,
+  isAnnouncementExpired,
 } from '../data/communityData';
 import { playNotificationSound } from '../utils/appPrefs';
 
@@ -355,8 +359,10 @@ function triggerFileDownload(blob: Blob, filename: string): void {
 interface AnnouncementHeroCardProps {
   item: AnnouncementItem;
   isNew?: boolean;
+  canEdit?: boolean;
   canDelete?: boolean;
   busy?: boolean;
+  onEdit?: (item: AnnouncementItem) => void;
   onDelete?: (id: string) => void;
   showActions?: boolean;
 }
@@ -367,8 +373,10 @@ interface AnnouncementHeroCardProps {
 export function AnnouncementHeroCard({
   item,
   isNew = false,
+  canEdit = false,
   canDelete = false,
   busy = false,
+  onEdit,
   onDelete,
   showActions = true,
 }: AnnouncementHeroCardProps) {
@@ -494,16 +502,31 @@ export function AnnouncementHeroCard({
             </div>
           </div>
 
-          {canDelete && onDelete && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onDelete(item.id)}
-              aria-label="Hapus pengumuman"
-              className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+          {((canEdit && onEdit) || (canDelete && onDelete)) && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canEdit && onEdit && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onEdit(item)}
+                  aria-label="Edit pengumuman"
+                  className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              )}
+              {canDelete && onDelete && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onDelete(item.id)}
+                  aria-label="Hapus pengumuman"
+                  className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50 transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -526,6 +549,29 @@ export function AnnouncementHeroCard({
             </>
           )}
           <span>{formatShortDateTimeId(item.createdAt)}</span>
+          {item.updatedAt && item.updatedAt > item.createdAt && (
+            <>
+              <span aria-hidden="true" className="opacity-60">
+                ·
+              </span>
+              <span className="text-white/90">Diedit</span>
+            </>
+          )}
+          {item.expiresAt && item.expiresAt > 0 && (
+            <>
+              <span aria-hidden="true" className="opacity-60">
+                ·
+              </span>
+              <span
+                className="font-semibold"
+                style={{ color: isAnnouncementExpired(item) ? '#fecaca' : themeMeta.gold }}
+              >
+                {isAnnouncementExpired(item)
+                  ? `Berakhir ${formatShortDateTimeId(item.expiresAt)}`
+                  : `s/d ${formatShortDateTimeId(item.expiresAt)}`}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -796,6 +842,94 @@ export function AnnouncementBanner({
             style={{ backgroundColor: themeMeta.solid }}
           >
             <span>Baca Pengumuman</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void playNotificationSound()}
+            aria-label="Putar suara notifikasi"
+            className="min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:opacity-80"
+            style={{ borderColor: 'var(--ks-line)', color: 'var(--ks-ink)' }}
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            <span>Suara</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SuggestionBannerProps {
+  item: SuggestionItem;
+  onOpen: () => void;
+  onDismiss: () => void;
+}
+
+/**
+ * Floating notification banner shown to Admin & Kabag when a new Usulan / Kritikan arrives.
+ */
+export function SuggestionBanner({
+  item,
+  onOpen,
+  onDismiss,
+}: SuggestionBannerProps) {
+  const senderLabel = item.anonymous ? 'Anonim' : item.name;
+  return (
+    <div
+      role="alert"
+      className="ks-ann-banner-in fixed top-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md rounded-3xl overflow-hidden shadow-2xl border"
+      style={{
+        backgroundColor: 'var(--ks-card)',
+        borderColor: 'rgba(109, 40, 217, 0.28)',
+        boxShadow: '0 22px 48px rgba(15, 31, 22, 0.30)',
+      }}
+    >
+      <div
+        className="relative px-4 py-3 text-white flex items-center justify-between gap-3 overflow-hidden"
+        style={{ background: 'linear-gradient(135deg, #4c1d95 0%, #6d28d9 60%, #7c3aed 100%)' }}
+      >
+        <GeometricStarAccent className="pointer-events-none absolute -right-4 -top-6 h-24 w-24 text-white" />
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+          <div className="h-9 w-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+            <MessageSquarePlus className="ks-ann-bell h-4 w-4 text-white" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-bold tracking-tight truncate">
+              {item.category} Baru Masuk
+            </div>
+            <div className="text-[11px] text-white/85 truncate tabular-nums">
+              {senderLabel} · {formatShortDateTimeId(item.createdAt)}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-label="Tutup notifikasi"
+          onClick={onDismiss}
+          className="relative z-10 h-9 w-9 rounded-full bg-white/12 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="h-[2px] w-full" style={{ backgroundColor: '#fde68a' }} />
+
+      <div className="px-4 py-3.5 space-y-3">
+        <p
+          className="text-xs sm:text-sm leading-relaxed line-clamp-3"
+          style={{ color: 'var(--ks-ink)' }}
+        >
+          {item.message}
+        </p>
+
+        <div className="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="flex-1 min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-transform active:scale-[0.98]"
+            style={{ backgroundColor: '#6d28d9' }}
+          >
+            <span>Lihat Usulan</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
           <button

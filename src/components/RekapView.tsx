@@ -10,6 +10,8 @@ import {
   calculateLogDeduction,
   exportLogsToCsv,
   exportLogsToExcel,
+  formatHijriMonthId,
+  formatHijriShortId,
   formatHoursMinutes,
   formatLateMinutes,
   formatMonthKeyId,
@@ -22,11 +24,14 @@ import {
   parseAttendanceMetrics,
   withVirtualAutoCheckouts,
 } from '../data/clinicData';
+import { PiketOverrideMap, buildScheduleQuotaMap } from '../data/jadwalPiketData';
 
 interface RekapViewProps {
   logs: AttendanceLog[];
   staff: StaffMember[];
   attendancePolicy?: AttendancePolicy;
+  piketOverrides?: PiketOverrideMap;
+  hijriOffset?: number;
   onClearLogs: () => Promise<void>;
 }
 
@@ -36,6 +41,8 @@ export function RekapView({
   logs,
   staff,
   attendancePolicy = INITIAL_ATTENDANCE_POLICY,
+  piketOverrides = {},
+  hijriOffset = 0,
   onClearLogs,
 }: RekapViewProps) {
   const [subTab, setSubTab] = useState<RekapTab>('bisyarah');
@@ -82,6 +89,15 @@ export function RekapView({
   }, [effectiveLogs, monthFilter]);
 
   const periodLabel = monthFilter === 'Semua' ? 'Semua Periode' : formatMonthKeyId(monthFilter);
+  const periodHijriLabel = useMemo(() => {
+    if (monthFilter === 'Semua') return formatHijriShortId(new Date(), hijriOffset);
+    return formatHijriMonthId(monthFilter, hijriOffset);
+  }, [monthFilter, hijriOffset]);
+
+  const scheduleQuotaMap = useMemo(
+    () => buildScheduleQuotaMap(piketOverrides, new Date().getDate()),
+    [piketOverrides]
+  );
 
   const payrollAll = useMemo(
     () => buildBisyarahSummary(periodLogs, staff, attendancePolicy),
@@ -96,8 +112,10 @@ export function RekapView({
     let bersih = 0;
     let deductibleMinutes = 0;
     let requiredMinutes = 0;
+    let monthlySchedMinutes = 0;
     let actualMinutes = 0;
     for (const row of payrollAll) {
+      const q = (row.uid ? scheduleQuotaMap[row.uid] : undefined) ?? scheduleQuotaMap[row.key];
       hadir += row.hadirCount;
       izin += row.izinCount;
       kotor += row.bisyarahKotor;
@@ -105,6 +123,7 @@ export function RekapView({
       bersih += row.bisyarahBersih;
       deductibleMinutes += row.deductibleMinutes;
       requiredMinutes += row.requiredMinutes;
+      monthlySchedMinutes += q?.monthlyMinutes ?? 0;
       actualMinutes += row.actualMinutes;
     }
     return {
@@ -115,9 +134,10 @@ export function RekapView({
       bersih,
       deductibleMinutes,
       requiredMinutes,
+      monthlySchedMinutes,
       actualMinutes,
     };
-  }, [payrollAll]);
+  }, [payrollAll, scheduleQuotaMap]);
 
   const filteredPayroll = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -139,18 +159,21 @@ export function RekapView({
     let potongan = 0;
     let bersih = 0;
     let requiredMinutes = 0;
+    let monthlySchedMinutes = 0;
     let actualMinutes = 0;
     for (const row of filteredPayroll) {
+      const q = (row.uid ? scheduleQuotaMap[row.uid] : undefined) ?? scheduleQuotaMap[row.key];
       hadir += row.hadirCount;
       izin += row.izinCount;
       kotor += row.bisyarahKotor;
       potongan += row.potongan;
       bersih += row.bisyarahBersih;
       requiredMinutes += row.requiredMinutes;
+      monthlySchedMinutes += q?.monthlyMinutes ?? 0;
       actualMinutes += row.actualMinutes;
     }
-    return { hadir, izin, kotor, potongan, bersih, requiredMinutes, actualMinutes };
-  }, [filteredPayroll]);
+    return { hadir, izin, kotor, potongan, bersih, requiredMinutes, monthlySchedMinutes, actualMinutes };
+  }, [filteredPayroll, scheduleQuotaMap]);
 
   const summary = useMemo(() => {
     let masuk = 0;
@@ -223,13 +246,25 @@ export function RekapView({
           </h2>
           <p className="mt-0.5 text-xs" style={{ color: 'var(--ks-mut)' }}>
             Nominal gaji/bisyarah otomatis dihitung dari kehadiran Hadir (Masuk) dikurangi potongan shift.
+            {periodHijriLabel && (
+              <span className="ml-1 font-semibold" style={{ color: 'var(--ks-accent)' }}>
+                · {periodHijriLabel}
+              </span>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              exportLogsToExcel(periodLogs, staff, periodLabel, attendancePolicy);
+              exportLogsToExcel(
+                periodLogs,
+                staff,
+                periodHijriLabel ? `${periodLabel} (${periodHijriLabel})` : periodLabel,
+                attendancePolicy,
+                scheduleQuotaMap,
+                hijriOffset
+              );
               setDownloadMsg(
                 periodLogs.length > 0
                   ? `File Excel rekap bisyarah berhasil diunduh (${periodLabel}).`
@@ -245,7 +280,11 @@ export function RekapView({
           <button
             type="button"
             onClick={() => {
-              exportLogsToCsv(periodLogs, monthFilter === 'Semua' ? undefined : monthFilter);
+              exportLogsToCsv(
+                periodLogs,
+                monthFilter === 'Semua' ? undefined : monthFilter,
+                hijriOffset
+              );
               setDownloadMsg(
                 periodLogs.length > 0
                   ? `File CSV berhasil diunduh (${periodLogs.length} data).`
@@ -296,7 +335,7 @@ export function RekapView({
             </span>
           </div>
           <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--ks-mut)' }}>
-            Piket: <strong style={{ color: 'var(--ks-ink)' }}>{formatHoursMinutes(payrollTotals.actualMinutes)}</strong> / wajib {formatHoursMinutes(payrollTotals.requiredMinutes)}
+            Piket: <strong style={{ color: 'var(--ks-ink)' }}>{formatHoursMinutes(payrollTotals.actualMinutes)}</strong> / jadwal {formatHoursMinutes(payrollTotals.monthlySchedMinutes)} bln
           </div>
         </div>
         <div>
@@ -376,11 +415,14 @@ export function RekapView({
             }}
           >
             <option value="Semua">Semua Bulan</option>
-            {monthOptions.map((mk) => (
-              <option key={mk} value={mk}>
-                {formatMonthKeyId(mk)}
-              </option>
-            ))}
+            {monthOptions.map((mk) => {
+              const hj = formatHijriMonthId(mk, hijriOffset);
+              return (
+                <option key={mk} value={mk}>
+                  {formatMonthKeyId(mk)}{hj ? ` (${hj})` : ''}
+                </option>
+              );
+            })}
           </select>
         </div>
       </div>
@@ -470,7 +512,10 @@ export function RekapView({
                     Izin
                   </th>
                   <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
-                    Wajib Piket
+                    Wajib / Hari
+                  </th>
+                  <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                    Wajib / Bulan
                   </th>
                   <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
                     Jam Piket
@@ -489,12 +534,16 @@ export function RekapView({
               <tbody>
                 {filteredPayroll.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
+                    <td colSpan={10} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
                       Tidak ada data bisyarah untuk filter saat ini.
                     </td>
                   </tr>
                 ) : (
-                  filteredPayroll.map((row) => (
+                  filteredPayroll.map((row) => {
+                    const quota =
+                      (row.uid ? scheduleQuotaMap[row.uid] : undefined) ??
+                      scheduleQuotaMap[row.key];
+                    return (
                     <tr
                       key={row.key}
                       className="border-b last:border-b-0"
@@ -517,8 +566,31 @@ export function RekapView({
                       <td className="py-3 px-2 text-center tabular-nums font-medium" style={{ color: row.izinCount > 0 ? 'var(--ks-gold)' : 'var(--ks-mut)' }}>
                         {row.izinCount}
                       </td>
-                      <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap text-xs sm:text-sm" style={{ color: 'var(--ks-mut)' }}>
-                        {row.requiredMinutes > 0 ? formatHoursMinutes(row.requiredMinutes) : '—'}
+                      <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap text-xs sm:text-sm" style={{ color: 'var(--ks-ink)' }}>
+                        {quota && quota.monthlyDays > 0 ? (
+                          <div>
+                            <div className="font-semibold">{quota.dailyLabel}</div>
+                            {quota.todayCode && (
+                              <div className="text-[10px]" style={{ color: 'var(--ks-accent)' }}>
+                                Hari ini: {formatHoursMinutes(quota.todayMinutes)}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--ks-mut)' }}>—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap text-xs sm:text-sm" style={{ color: 'var(--ks-ink)' }}>
+                        {quota && quota.monthlyDays > 0 ? (
+                          <div>
+                            <div className="font-semibold">{formatHoursMinutes(quota.monthlyMinutes)}</div>
+                            <div className="text-[10px]" style={{ color: 'var(--ks-mut)' }}>
+                              {quota.monthlyDays} hr jadwal
+                            </div>
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--ks-mut)' }}>—</span>
+                        )}
                       </td>
                       <td
                         className="py-3 px-2 text-right tabular-nums whitespace-nowrap font-semibold text-xs sm:text-sm"
@@ -531,7 +603,12 @@ export function RekapView({
                                 : 'var(--ks-ok)',
                         }}
                       >
-                        {row.actualMinutes > 0 ? formatHoursMinutes(row.actualMinutes) : '—'}
+                        <div>{row.actualMinutes > 0 ? formatHoursMinutes(row.actualMinutes) : '—'}</div>
+                        {row.requiredMinutes > 0 && (
+                          <div className="text-[10px] font-normal" style={{ color: 'var(--ks-mut)' }}>
+                            wajib hadir {formatHoursMinutes(row.requiredMinutes)}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap text-xs sm:text-sm" style={{ color: 'var(--ks-ink)' }}>
                         {formatRupiah(row.bisyarahKotor)}
@@ -550,7 +627,8 @@ export function RekapView({
                         {formatRupiah(row.bisyarahBersih)}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
               {filteredPayroll.length > 0 && (
@@ -574,9 +652,12 @@ export function RekapView({
                     <td className="py-3 px-2 text-center tabular-nums" style={{ color: 'var(--ks-gold)' }}>
                       {visiblePayrollTotals.izin}
                     </td>
-                    <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
-                      {visiblePayrollTotals.requiredMinutes > 0
-                        ? formatHoursMinutes(visiblePayrollTotals.requiredMinutes)
+                    <td className="py-3 px-2 text-right" style={{ color: 'var(--ks-mut)' }}>
+                      —
+                    </td>
+                    <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-ink)' }}>
+                      {visiblePayrollTotals.monthlySchedMinutes > 0
+                        ? formatHoursMinutes(visiblePayrollTotals.monthlySchedMinutes)
                         : '—'}
                     </td>
                     <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-accent)' }}>
@@ -652,7 +733,12 @@ export function RekapView({
                       style={{ borderColor: 'var(--ks-line)' }}
                     >
                       <td className="py-3 px-2 tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-ink)' }}>
-                        {log.w}
+                        <div>{log.w}</div>
+                        {log.ts ? (
+                          <div className="text-[11px] mt-0.5" style={{ color: 'var(--ks-accent)' }}>
+                            {formatHijriShortId(new Date(log.ts), hijriOffset)}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="py-3 px-2">
                         <div className="font-medium" style={{ color: 'var(--ks-ink)' }}>
