@@ -29,6 +29,7 @@ import { PengumumanView } from './components/PengumumanView';
 import { BukberView } from './components/BukberView';
 import { UsulanView } from './components/UsulanView';
 import { GaleriKlinikView } from './components/GaleriKlinikView';
+import { PanduanView } from './components/PanduanView';
 import {
   AvatarMap,
   GalleryPhoto,
@@ -2203,6 +2204,14 @@ export default function App() {
                 photos={galleryPhotos}
                 onSavePhoto={handleSaveGalleryPhoto}
                 onDeletePhoto={handleDeleteGalleryPhoto}
+                onBack={() => handleNavigate('home')}
+              />
+            )}
+
+            {dashboardRoute === 'panduan' && (
+              <PanduanView
+                me={me}
+                onNavigate={handleNavigate}
                 onBack={() => handleNavigate('home')}
               />
             )}

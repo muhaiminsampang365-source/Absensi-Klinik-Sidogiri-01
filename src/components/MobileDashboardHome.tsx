@@ -2,6 +2,7 @@ import {
   Ambulance,
   Banknote,
   Bell,
+  BookOpen,
   Calendar,
   CalendarCheck,
   ChevronRight,
@@ -28,8 +29,10 @@ import {
   AttendanceLog,
   ClinicServiceInfo,
   StaffMember,
+  formatClock,
   formatDateId,
   formatHijriDateId,
+  formatIstiwakClock,
   isActiveOpenCheckIn,
   isAdmin,
   isIzinLog,
@@ -57,7 +60,8 @@ export type DashboardRoute =
   | 'pengumuman'
   | 'bukber'
   | 'usulan'
-  | 'galeri';
+  | 'galeri'
+  | 'panduan';
 
 interface MobileDashboardHomeProps {
   me: StaffMember;
@@ -264,6 +268,14 @@ export function MobileDashboardHome({
           icon: Fingerprint,
           onClick: () => onNavigate('profil'),
         },
+        {
+          key: 'panduan',
+          label: 'Panduan',
+          bg: '#fef9c3',
+          color: '#a16207',
+          icon: BookOpen,
+          onClick: () => onNavigate('panduan'),
+        },
       ]
     : [
         {
@@ -370,6 +382,14 @@ export function MobileDashboardHome({
           icon: ClipboardCheck,
           onClick: () => onNavigate('absen'),
         },
+        {
+          key: 'panduan',
+          label: 'Panduan',
+          bg: '#fef9c3',
+          color: '#a16207',
+          icon: BookOpen,
+          onClick: () => onNavigate('panduan'),
+        },
       ];
 
   return (
@@ -461,6 +481,11 @@ export function MobileDashboardHome({
             </div>
             <div className="mt-1 text-[11px] font-medium text-white/80 truncate">
               {hijriToday} · {formatDateId(now)}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold tabular-nums text-white/95">
+              <span>{formatClock(now)} WIB</span>
+              <span aria-hidden="true" className="text-white/50">·</span>
+              <span>{formatIstiwakClock(now)}</span>
             </div>
             <div className="mt-2.5 inline-flex items-center gap-1 text-sm font-medium text-white/95">
               <span>{statusAction}</span>
