@@ -11,6 +11,7 @@ import {
   KeyRound,
   LogOut,
   Moon,
+  Printer,
   RefreshCw,
   Sun,
   Trash2,
@@ -43,6 +44,7 @@ import {
 } from '../utils/biometric';
 import { compressImageToDataUrl } from '../utils/mediaStorage';
 import { StaffAvatar } from './StaffAvatar';
+import { BisyarahSlipModal } from './BisyarahSlipModal';
 
 interface PersonalSlipBisyarahViewProps {
   me: StaffMember;
@@ -62,6 +64,7 @@ export function PersonalSlipBisyarahView({
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const [printOpen, setPrintOpen] = useState(false);
 
   const yearOptions = useMemo(() => {
     const years = new Set<number>([now.getFullYear(), now.getFullYear() - 1]);
@@ -71,13 +74,24 @@ export function PersonalSlipBisyarahView({
     return Array.from(years).sort((a, b) => b - a);
   }, [myLogs, now]);
 
+  const periodLogs = useMemo(
+    () =>
+      myLogs.filter((l) => {
+        if (!l.ts) return false;
+        const d = new Date(l.ts);
+        return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
+      }),
+    [myLogs, selectedMonth, selectedYear]
+  );
+
+  const periodLabel = `${FULL_MONTH_NAMES_ID[selectedMonth]} ${selectedYear}`;
+  const periodHijriLabel = formatHijriMonthId(
+    `${selectedYear}-${pad2(selectedMonth + 1)}`,
+    hijriOffset
+  );
+
   const summary = useMemo(() => {
-    const filtered = myLogs.filter((l) => {
-      if (!l.ts) return false;
-      const d = new Date(l.ts);
-      return d.getMonth() === selectedMonth && d.getFullYear() === selectedYear;
-    });
-    const rows = buildBisyarahSummary(filtered, [me], attendancePolicy);
+    const rows = buildBisyarahSummary(periodLogs, [me], attendancePolicy);
     return (
       rows.find((r) => r.uid === me.uid || r.name === me.n) ?? {
         key: me.uid,
@@ -98,7 +112,7 @@ export function PersonalSlipBisyarahView({
         bisyarahBersih: 0,
       }
     );
-  }, [myLogs, me, selectedMonth, selectedYear, attendancePolicy]);
+  }, [periodLogs, me, attendancePolicy]);
 
   return (
     <div className="space-y-4 pb-6">
@@ -243,6 +257,33 @@ export function PersonalSlipBisyarahView({
           </strong>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setPrintOpen(true)}
+        className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] rounded-2xl text-sm font-semibold text-white shadow-sm cursor-pointer hover:opacity-95 active:scale-[0.99]"
+        style={{ backgroundColor: 'var(--ks-accent)' }}
+      >
+        <Printer className="h-4 w-4" />
+        Cetak / Unduh Slip Bisyarah
+      </button>
+
+      {printOpen && (
+        <BisyarahSlipModal
+          key={`personal-${selectedYear}-${selectedMonth}`}
+          open
+          initialMode="single"
+          allowModeSwitch={false}
+          singleRow={summary}
+          rows={[summary]}
+          logs={periodLogs}
+          staff={[me]}
+          periodLabel={periodLabel}
+          periodHijriLabel={periodHijriLabel}
+          hijriOffset={hijriOffset}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
     </div>
   );
 }

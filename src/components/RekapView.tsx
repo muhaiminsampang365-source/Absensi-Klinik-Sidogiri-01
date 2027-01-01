@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Calendar, Download, FileSpreadsheet, Search, Trash2 } from 'lucide-react';
+import { Calendar, Download, FileSpreadsheet, Printer, Search, Trash2 } from 'lucide-react';
 import {
   AttendanceKind,
   AttendanceLog,
   AttendancePolicy,
+  BisyarahStaffSummary,
   INITIAL_ATTENDANCE_POLICY,
   StaffMember,
   buildBisyarahSummary,
@@ -25,6 +26,7 @@ import {
   withVirtualAutoCheckouts,
 } from '../data/clinicData';
 import { PiketOverrideMap, buildScheduleQuotaMap } from '../data/jadwalPiketData';
+import { BisyarahSlipModal, SlipPrintMode } from './BisyarahSlipModal';
 
 interface RekapViewProps {
   logs: AttendanceLog[];
@@ -53,6 +55,10 @@ export function RekapView({
   const [confirmClear, setConfirmClear] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
+  const [slipModal, setSlipModal] = useState<{
+    mode: SlipPrintMode;
+    row: BisyarahStaffSummary | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!confirmClear) return;
@@ -254,6 +260,15 @@ export function RekapView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSlipModal({ mode: 'rekap', row: null })}
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 active:scale-[0.98] cursor-pointer whitespace-nowrap"
+            style={{ backgroundColor: 'var(--ks-accent)' }}
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Cetak Slip / Rekap
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -529,12 +544,15 @@ export function RekapView({
                   <th className="text-right py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
                     Bersih
                   </th>
+                  <th className="text-center py-2.5 px-2 text-xs font-semibold tracking-wider uppercase whitespace-nowrap" style={{ color: 'var(--ks-mut)' }}>
+                    Slip
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {filteredPayroll.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
+                    <td colSpan={11} className="py-8 text-center text-sm" style={{ color: 'var(--ks-mut)' }}>
                       Tidak ada data bisyarah untuk filter saat ini.
                     </td>
                   </tr>
@@ -626,6 +644,22 @@ export function RekapView({
                       <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap font-bold text-xs sm:text-sm" style={{ color: row.bisyarahBersih > 0 ? 'var(--ks-ok)' : 'var(--ks-mut)' }}>
                         {formatRupiah(row.bisyarahBersih)}
                       </td>
+                      <td className="py-3 px-2 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSlipModal({ mode: 'single', row })}
+                          title={`Cetak slip bisyarah ${row.name}`}
+                          className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer hover:opacity-90 active:scale-[0.97]"
+                          style={{
+                            borderColor: 'color-mix(in srgb, var(--ks-accent) 40%, var(--ks-line))',
+                            backgroundColor: 'color-mix(in srgb, var(--ks-accent) 8%, transparent)',
+                            color: 'var(--ks-accent)',
+                          }}
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Slip
+                        </button>
+                      </td>
                     </tr>
                     );
                   })
@@ -673,6 +707,18 @@ export function RekapView({
                     </td>
                     <td className="py-3 px-2 text-right tabular-nums whitespace-nowrap" style={{ color: 'var(--ks-ok)' }}>
                       {formatRupiah(visiblePayrollTotals.bersih)}
+                    </td>
+                    <td className="py-3 px-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setSlipModal({ mode: 'rekap', row: null })}
+                        title="Cetak rekap keseluruhan"
+                        className="inline-flex items-center gap-1 px-2.5 min-h-[30px] rounded-lg text-[11px] font-semibold text-white cursor-pointer hover:opacity-95"
+                        style={{ backgroundColor: 'var(--ks-accent)' }}
+                      >
+                        <Printer className="h-3 w-3" />
+                        Cetak
+                      </button>
                     </td>
                   </tr>
                 </tfoot>
@@ -821,6 +867,24 @@ export function RekapView({
           </span>
         )}
       </div>
+
+      {slipModal && (
+        <BisyarahSlipModal
+          key={`${slipModal.mode}-${slipModal.row?.key ?? 'all'}`}
+          open
+          initialMode={slipModal.mode}
+          allowModeSwitch={slipModal.mode !== 'single'}
+          singleRow={slipModal.row}
+          rows={filteredPayroll}
+          logs={periodLogs}
+          staff={staff}
+          scheduleQuotaMap={scheduleQuotaMap}
+          periodLabel={periodLabel}
+          periodHijriLabel={periodHijriLabel}
+          hijriOffset={hijriOffset}
+          onClose={() => setSlipModal(null)}
+        />
+      )}
     </section>
   );
 }
