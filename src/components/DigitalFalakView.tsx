@@ -7,7 +7,7 @@ import {
   MoonStar,
   Sun,
 } from 'lucide-react';
-import { CLINIC_LOCATION, isSameLocalDate } from '../data/clinicData';
+import { CLINIC_LOCATION, formatIstiwakClock, isSameLocalDate } from '../data/clinicData';
 import { COMMUNITY_STORAGE_KEYS } from '../data/communityData';
 import { calculateFalakForDate, getNextPrayerCountdown } from '../utils/falak';
 
@@ -106,6 +106,9 @@ export function DigitalFalakView({
             </div>
             <div className="mt-1.5 text-xs text-white/90">
               Masuk {nextPrayer.timeStr} WIB · {todayFalak.hijriLabel}
+            </div>
+            <div className="mt-1 text-[11px] font-medium tabular-nums text-white/80">
+              {formatIstiwakClock(now)} · Pergantian Hijriyah pukul 18:00 WIS
             </div>
           </div>
           <div

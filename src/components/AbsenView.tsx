@@ -23,6 +23,7 @@ import {
   formatFullDateId,
   formatHijriDateId,
   formatHijriShortId,
+  formatIstiwakClock,
   formatStatusDisplay,
   getFixedShift,
   getShiftOptionsForUser,
@@ -340,6 +341,9 @@ export function AbsenView({
             </h2>
             <div className="mt-0.5 text-xs font-semibold" style={{ color: 'var(--ks-accent)' }}>
               {formatHijriDateId(now, hijriOffset)} · {formatFullDateId(now)}
+            </div>
+            <div className="mt-0.5 text-[11px] tabular-nums" style={{ color: 'var(--ks-mut)' }}>
+              Waktu Istiwak: {formatIstiwakClock(now)} (pergantian Hijriyah 18:00 WIS)
             </div>
             <p className="mt-1 text-sm leading-relaxed" style={{ color: 'var(--ks-mut)' }}>
               Masuk sebagai{' '}

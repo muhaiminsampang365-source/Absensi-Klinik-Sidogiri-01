@@ -1,4 +1,10 @@
-import { CLINIC_LOCATION, DAY_NAMES_ID, FULL_MONTH_NAMES_ID, pad2 } from '../data/clinicData';
+import {
+  CLINIC_LOCATION,
+  DAY_NAMES_ID,
+  FULL_MONTH_NAMES_ID,
+  getHijriParts,
+  pad2,
+} from '../data/clinicData';
 
 const KAABA_LAT = 21.422487;
 const KAABA_LNG = 39.826206;
@@ -66,7 +72,9 @@ function sunPosition(jd: number): { declinationDeg: number; eqTimeHours: number 
   const e = 23.439 - 0.00000036 * D;
   const RA = toDeg(Math.atan2(Math.cos(toRad(e)) * Math.sin(toRad(L)), Math.cos(toRad(L)))) / 15;
   const declinationDeg = toDeg(Math.asin(Math.sin(toRad(e)) * Math.sin(toRad(L))));
-  const eqTimeHours = q / 15 - fixHour(RA);
+  let eqTimeHours = q / 15 - fixHour(RA);
+  if (eqTimeHours > 12) eqTimeHours -= 24;
+  if (eqTimeHours < -12) eqTimeHours += 24;
   return { declinationDeg, eqTimeHours };
 }
 
@@ -129,25 +137,9 @@ export function calculateQibla(
 }
 
 export function formatHijriWithOffset(date: Date, offsetDays = 0): string {
-  const adjusted = new Date(date.getTime() + offsetDays * 86400000);
-  try {
-    const formatter = new Intl.DateTimeFormat('id-ID-u-ca-islamic', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-    const parts = formatter.formatToParts(adjusted);
-    const day = parts.find((p) => p.type === 'day')?.value ?? '';
-    const month = parts.find((p) => p.type === 'month')?.value ?? '';
-    const year = (parts.find((p) => p.type === 'year')?.value ?? '').replace(/\s*H$/i, '');
-    const dayName = date.getDay() === 0 ? 'Ahad' : DAY_NAMES_ID[date.getDay()];
-    if (day && month && year) {
-      return `${dayName}, ${day} ${month} ${year} H`;
-    }
-  } catch {
-    // fallback
-  }
-  return `${DAY_NAMES_ID[date.getDay()]}, ${date.getDate()} ${FULL_MONTH_NAMES_ID[date.getMonth()]} ${date.getFullYear()}`;
+  const parts = getHijriParts(date, offsetDays, true);
+  const dayName = parts.dayOfWeek === 0 ? 'Ahad' : DAY_NAMES_ID[parts.dayOfWeek];
+  return `${dayName}, ${parts.day} ${parts.month} ${parts.year} H`;
 }
 
 export function calculateFalakForDate(

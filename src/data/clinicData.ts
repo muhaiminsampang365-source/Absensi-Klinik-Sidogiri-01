@@ -877,6 +877,21 @@ export function formatDecimalHours(minutes: number): string {
   return (safe / 60).toFixed(1);
 }
 
+export const HIJRI_MONTH_NAMES_ID: readonly string[] = [
+  'Muharram',
+  'Safar',
+  'Rabiul Awal',
+  'Rabiul Akhir',
+  'Jumadil Awal',
+  'Jumadil Akhir',
+  'Rajab',
+  'Syaban',
+  'Ramadhan',
+  'Syawal',
+  'Dzulqaidah',
+  'Dzulhijjah',
+];
+
 function readDefaultHijriOffset(): number {
   try {
     const saved = Number(localStorage.getItem('ks_falak_hijri_offset'));
@@ -886,37 +901,160 @@ function readDefaultHijriOffset(): number {
   }
 }
 
-function getHijriParts(
-  date: Date,
-  offsetDays?: number
-): { day: string; month: string; year: string } | null {
-  const effectiveOffset = typeof offsetDays === 'number' ? offsetDays : readDefaultHijriOffset();
-  const adjusted = new Date(date.getTime() + effectiveOffset * 86400000);
-  try {
-    const formatter = new Intl.DateTimeFormat('id-ID-u-ca-islamic', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-    const parts = formatter.formatToParts(adjusted);
-    const day = parts.find((p) => p.type === 'day')?.value ?? '';
-    const month = parts.find((p) => p.type === 'month')?.value ?? '';
-    const year = (parts.find((p) => p.type === 'year')?.value ?? '').replace(/\s*H$/i, '').trim();
-    if (day && month && year) {
-      return { day, month, year };
-    }
-  } catch {
-    // fallback below
+function computeEquationOfTimeHours(date: Date): number {
+  const jd = date.getTime() / 86400000 + 2440587.5;
+  const D = jd - 2451545.0;
+  const rad = Math.PI / 180;
+  const g = (((357.529 + 0.98560028 * D) % 360) + 360) % 360;
+  const q = (((280.459 + 0.98564736 * D) % 360) + 360) % 360;
+  const L = (((q + 1.915 * Math.sin(g * rad) + 0.02 * Math.sin(2 * g * rad)) % 360) + 360) % 360;
+  const e = 23.439 - 0.00000036 * D;
+  const raRaw =
+    (Math.atan2(Math.cos(e * rad) * Math.sin(L * rad), Math.cos(L * rad)) * 180) /
+    Math.PI /
+    15;
+  const ra = ((raRaw % 24) + 24) % 24;
+  let eqTime = q / 15 - ra;
+  if (eqTime > 12) eqTime -= 24;
+  if (eqTime < -12) eqTime += 24;
+  return eqTime;
+}
+
+/**
+ * Mengembalikan objek Date yang komponen UTC-nya mewakili Waktu Istiwak (WIS)
+ * lokal di Klinik Pratama Sidogiri (True Local Solar Time).
+ */
+export function getIstiwakDate(date: Date, lng: number = CLINIC_LOCATION.lng): Date {
+  const eqTimeHours = computeEquationOfTimeHours(date);
+  return new Date(date.getTime() + (lng / 15 + eqTimeHours) * 3600000);
+}
+
+export function formatIstiwakClock(date: Date, lng: number = CLINIC_LOCATION.lng): string {
+  const wis = getIstiwakDate(date, lng);
+  return `${pad2(wis.getUTCHours())}:${pad2(wis.getUTCMinutes())}:${pad2(wis.getUTCSeconds())} WIS`;
+}
+
+/**
+ * Fallback konversi kalender Gregorian (UTC Y/M/D) ke Hijriyah (tabular Kuwaiti)
+ * bila browser/WebView tidak mendukung Intl islamic calendar.
+ */
+function gregorianToHijriFallback(
+  year: number,
+  month1: number,
+  day: number
+): { day: number; month: number; year: number } {
+  let y = year;
+  let m = month1;
+  if (m < 3) {
+    y -= 1;
+    m += 12;
   }
-  return null;
+  let a = Math.floor(y / 100);
+  let b = 2 - a + Math.floor(a / 4);
+  if (y < 1583) b = 0;
+  if (y === 1582 && (m > 10 || (m === 10 && day > 4))) b = -10;
+  const jd =
+    Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524;
+
+  const epochAstro = 1948084;
+  const iyear = 10631 / 30;
+  const shift1 = 8.01 / 60;
+  let z = jd - epochAstro;
+  const cyc = Math.floor(z / 10631);
+  z -= 10631 * cyc;
+  const j = Math.floor((z - shift1) / iyear);
+  const iy = 30 * cyc + j;
+  z -= Math.floor(j * iyear + shift1);
+  let im = Math.floor((z + 28.5001) / 29.5);
+  if (im === 13) im = 12;
+  const id = Math.max(1, z - Math.floor(29.5001 * im - 29));
+  return { day: id, month: im, year: iy };
+}
+
+function getEffectiveHijriAnchorUtc(
+  date: Date,
+  offsetDays: number,
+  applyIstiwakRollover = true
+): { anchor: Date; dayOfWeek: number } {
+  const wis = applyIstiwakRollover
+    ? new Date(getIstiwakDate(date).getTime() + 6 * 3600000) // 18:00 WIS -> 00:00 hari berikutnya
+    : getIstiwakDate(date);
+  const y = wis.getUTCFullYear();
+  const m = wis.getUTCMonth();
+  const d = wis.getUTCDate() + offsetDays;
+  const anchor = new Date(Date.UTC(y, m, d, 12, 0, 0));
+  return { anchor, dayOfWeek: anchor.getUTCDay() };
+}
+
+function parseNumericInt(val: string | undefined): number {
+  if (!val) return NaN;
+  const digits = val.replace(/\D/g, '');
+  return digits ? parseInt(digits, 10) : NaN;
+}
+
+export function getHijriParts(
+  date: Date,
+  offsetDays?: number,
+  applyIstiwakRollover = true
+): { day: string; month: string; year: string; monthNum: number; dayOfWeek: number } {
+  const effectiveOffset = typeof offsetDays === 'number' ? offsetDays : readDefaultHijriOffset();
+  const { anchor, dayOfWeek } = getEffectiveHijriAnchorUtc(
+    date,
+    effectiveOffset,
+    applyIstiwakRollover
+  );
+
+  const locales = ['en-u-ca-islamic-umalqura', 'en-u-ca-islamic'];
+  for (const loc of locales) {
+    try {
+      const formatter = new Intl.DateTimeFormat(loc, {
+        day: 'numeric',
+        month: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+      const parts = formatter.formatToParts(anchor);
+      const dayNum = parseNumericInt(parts.find((p) => p.type === 'day')?.value);
+      const monthNum = parseNumericInt(parts.find((p) => p.type === 'month')?.value);
+      const yearNum = parseNumericInt(parts.find((p) => p.type === 'year')?.value);
+      if (
+        dayNum >= 1 &&
+        dayNum <= 30 &&
+        monthNum >= 1 &&
+        monthNum <= 12 &&
+        yearNum >= 1300 &&
+        yearNum <= 1600
+      ) {
+        return {
+          day: String(dayNum),
+          month: HIJRI_MONTH_NAMES_ID[monthNum - 1],
+          year: String(yearNum),
+          monthNum,
+          dayOfWeek,
+        };
+      }
+    } catch {
+      // try next locale / fallback
+    }
+  }
+
+  const fb = gregorianToHijriFallback(
+    anchor.getUTCFullYear(),
+    anchor.getUTCMonth() + 1,
+    anchor.getUTCDate()
+  );
+  return {
+    day: String(fb.day),
+    month: HIJRI_MONTH_NAMES_ID[Math.max(0, Math.min(11, fb.month - 1))],
+    year: String(fb.year),
+    monthNum: fb.month,
+    dayOfWeek,
+  };
 }
 
 export function formatHijriShortId(date: Date, offsetDays?: number): string {
-  const parts = getHijriParts(date, offsetDays);
-  if (parts) {
-    return `${parts.day} ${parts.month} ${parts.year} H`;
-  }
-  return formatDateId(date);
+  const parts = getHijriParts(date, offsetDays, true);
+  return `${parts.day} ${parts.month} ${parts.year} H`;
 }
 
 export function formatHijriMonthId(monthKey: string, offsetDays?: number): string {
@@ -924,10 +1062,9 @@ export function formatHijriMonthId(monthKey: string, offsetDays?: number): strin
   if (!match) return '';
   const year = Number(match[1]);
   const monthIdx = Number(match[2]) - 1;
-  const start = getHijriParts(new Date(year, monthIdx, 1), offsetDays);
+  const start = getHijriParts(new Date(year, monthIdx, 1, 12, 0, 0), offsetDays, false);
   const lastDay = new Date(year, monthIdx + 1, 0).getDate();
-  const end = getHijriParts(new Date(year, monthIdx, lastDay), offsetDays);
-  if (!start || !end) return '';
+  const end = getHijriParts(new Date(year, monthIdx, lastDay, 12, 0, 0), offsetDays, false);
   if (start.month === end.month && start.year === end.year) {
     return `${start.month} ${start.year} H`;
   }
@@ -938,12 +1075,9 @@ export function formatHijriMonthId(monthKey: string, offsetDays?: number): strin
 }
 
 export function formatHijriDateId(date: Date, offsetDays?: number): string {
-  const parts = getHijriParts(date, offsetDays);
-  const dayName = date.getDay() === 0 ? 'AHAD' : DAY_NAMES_ID[date.getDay()].toUpperCase();
-  if (parts) {
-    return `${dayName}, ${parts.day} ${parts.month} ${parts.year} H`;
-  }
-  return formatFullDateId(date);
+  const parts = getHijriParts(date, offsetDays, true);
+  const dayName = parts.dayOfWeek === 0 ? 'AHAD' : DAY_NAMES_ID[parts.dayOfWeek].toUpperCase();
+  return `${dayName}, ${parts.day} ${parts.month} ${parts.year} H`;
 }
 
 export function formatLateMinutes(minutes: number): string {
